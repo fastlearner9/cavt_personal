@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: cavt_test
       POSTGRES_USER: cavt
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cavt-local-only}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
@@ -23,13 +23,19 @@ services:
         condition: service_healthy
     environment:
       DEMO_MODE: "false"
-      DATABASE_URL: postgresql://cavt:${POSTGRES_PASSWORD:-cavt-local-only}@postgres:5432/cavt_test?sslmode=disable
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-before-running}
-      ANSWER_MODE: ${ANSWER_MODE:-extractive}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      EMBEDDING_MODE: e5
+      ANSWER_MODE: extractive
+      GEMINI_ENABLED: "false"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_HOME: /root/.cache/huggingface
+      BOOTSTRAP_SYNTHETIC_DATA: "true"
+      DATABASE_URL: postgresql://cavt:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}@postgres:5432/cavt_test?sslmode=disable
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in the root .env file}
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - ${HOME}/.cache/huggingface:/root/.cache/huggingface:ro
 
 volumes:
   cavt-postgres:

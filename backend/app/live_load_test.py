@@ -1,4 +1,5 @@
 import concurrent.futures
+import math
 import statistics
 import time
 
@@ -6,28 +7,74 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth import document_access_condition
 from app.database import get_engine
-from app.models import Document
+from app.models import Document, DocumentACL, User
+from app.security import hash_password
 
 
 USERS = (
     ("cavt-staff", "1234"),
-    ("cavt-staff-two", "1234"),
     ("cavt-reviewer", "1234"),
+    ("cavt-load-observer", "1234"),
 )
 
 
 def run(base_url: str = "http://127.0.0.1:8765", requests: int = 100) -> dict:
+    if requests < 1:
+        raise ValueError("Load test requires at least one request.")
     latencies = []
     statuses = []
-    leaks = []
+    permission_violations = []
+    result_rows_checked = 0
 
     with httpx.Client(base_url=base_url, timeout=60) as client:
         with Session(get_engine()) as session:
-            restricted = session.scalar(
-                select(Document).where(Document.source_record_id == "SYN-119")
+            observer = session.scalar(
+                select(User).where(User.username == "cavt-load-observer")
             )
-            restricted_id = restricted.id if restricted is not None else -1
+            if observer is None:
+                observer = User(
+                    username="cavt-load-observer",
+                    password_hash=hash_password("1234"),
+                    full_name="Synthetic Load Observer",
+                )
+                session.add(observer)
+                session.flush()
+            allowed_document = session.scalar(
+                select(Document).where(Document.source_record_id == "SYN-001")
+            )
+            if allowed_document is None:
+                raise RuntimeError("Synthetic load-test corpus is not seeded.")
+            direct_acl = session.scalar(
+                select(DocumentACL).where(
+                    DocumentACL.user_id == observer.id,
+                    DocumentACL.document_id == allowed_document.id,
+                )
+            )
+            if direct_acl is None:
+                session.add(
+                    DocumentACL(
+                        user_id=observer.id,
+                        document_id=allowed_document.id,
+                        permission="read",
+                    )
+                )
+            session.commit()
+            permitted_document_ids = {}
+            for username, _password in USERS:
+                user = session.scalar(
+                    select(User).where(User.username == username)
+                )
+                if user is None:
+                    raise RuntimeError(f"Missing seeded load-test user: {username}")
+                permitted_document_ids[username] = set(
+                    session.scalars(
+                        select(Document.id).where(
+                            document_access_condition(user.id, "read")
+                        )
+                    )
+                )
         tokens = {}
         for username, password in USERS:
             response = client.post(
@@ -51,33 +98,36 @@ def run(base_url: str = "http://127.0.0.1:8765", requests: int = 100) -> dict:
                 },
             )
             elapsed = time.perf_counter() - started
-            leak = False
+            violations = []
+            results = []
             if response.status_code == 200:
-                for row in response.json()["results"]:
-                    if (
-                        username.startswith("cavt-staff")
-                        and row["document_id"] == restricted_id
-                    ):
-                        leak = True
-            return response.status_code, elapsed, leak
+                results = response.json()["results"]
+                for row in results:
+                    if row["document_id"] not in permitted_document_ids[username]:
+                        violations.append(row["document_id"])
+            return response.status_code, elapsed, len(results), violations
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-            for status, elapsed, leak in pool.map(request_one, range(requests)):
+            for status, elapsed, row_count, violations in pool.map(
+                request_one, range(requests)
+            ):
                 statuses.append(status)
                 latencies.append(elapsed)
-                if leak:
-                    leaks.append(leak)
+                result_rows_checked += row_count
+                permission_violations.extend(violations)
 
     latencies.sort()
-    p50 = latencies[int((len(latencies) - 1) * 0.50)]
-    p95 = latencies[max(0, int((len(latencies) - 1) * 0.95))]
+    p50 = statistics.median(latencies)
+    p95 = latencies[math.ceil(0.95 * len(latencies)) - 1]
     return {
         "concurrency": 3,
         "users": [username for username, _password in USERS],
         "requests": requests,
         "http_200_count": statuses.count(200),
         "errors": sum(status != 200 for status in statuses),
-        "restricted_leaks": len(leaks),
+        "responses_checked": statuses.count(200),
+        "document_results_checked": result_rows_checked,
+        "permission_violations": permission_violations,
         "p50_seconds": round(p50, 4),
         "p95_seconds": round(p95, 4),
         "target_p95_seconds": 3.0,

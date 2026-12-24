@@ -1,4 +1,4 @@
-.PHONY: synthetic eval eval-audit live-eval live-load live-browser test docker-up docker-down
+.PHONY: synthetic eval eval-audit eval-phase3 browser-test load-test bootstrap-test live-eval live-load live-browser test docker-up docker-down
 
 BACKEND_PYTHON := .venv/bin/python
 
@@ -12,6 +12,27 @@ eval:
 
 eval-audit:
 	cd backend && $(BACKEND_PYTHON) -m app.eval_audit
+
+eval-phase3:
+	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
+		$(BACKEND_PYTHON) -m app.run_eval --questions eval/questions_phase3.jsonl
+
+browser-test:
+	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
+		$(BACKEND_PYTHON) -m app.run_eval --browser-smoke
+
+load-test:
+	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
+		$(BACKEND_PYTHON) -m app.run_eval --load-test
+
+bootstrap-test:
+	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
+		BOOTSTRAP_SYNTHETIC_DATA=true $(BACKEND_PYTHON) -m app.run_eval \
+		--bootstrap-test
 
 live-eval:
 	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \

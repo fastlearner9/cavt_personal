@@ -1,0 +1,29 @@
+# Limitations
+
+- This is a synthetic-data hackathon prototype, not a production-ready system.
+- No live DIWAN or shared-folder connector is configured.
+- The committed legacy 60-question manifest fails its audit and was not edited:
+  four ACL mismatches, 45 expected-record/category mismatches, 23 query
+  language mismatches, four cross-language flag mismatches, and two unsupported
+  scanned-page cases.
+- The separate 30-question paraphrase baseline was run once without tuning.
+  Recall@5 was 0.86, but strict citation correctness was only 8/29 (27.59%),
+  and both contradictory sources were cited in 0/2 cases.
+- Arabic OCR remains poor on synthetic pages: character error rate was 43.41%
+  for clean pages and 44% for low-quality pages. Do not rely on OCR text
+  without human verification.
+- The 30-question baseline's individual failure causes were not retained at
+  the time of its run; later instrumentation was not used to rerun or tune
+  that set.
+- Surya was not installed or evaluated. Its test is skipped, not passed.
+- The 100-request load result covers only three local users, one query shape,
+  and one machine.
+- Playwright blocked all non-loopback browser requests, but a physically
+  disconnected-network startup was not tested.
+- Docker Compose syntax is valid, but Docker daemon access is denied in this
+  environment, so container startup, restart, and reboot recovery are
+  unverified. The user must run `sudo docker compose up --build` where sudo
+  access is available.
+- The local demo password and synthetic corpus are for isolated testing only.
+  Configure private credentials and institutional approval before any real
+  document use.

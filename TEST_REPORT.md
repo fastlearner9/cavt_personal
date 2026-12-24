@@ -1,180 +1,121 @@
 # CAVT test report
 
-## Phase 1 — Reproducibility (2026-12-25)
+## Summary
 
-This report contains results reproduced during the current phase. Earlier
-unverified load, browser, and OCR figures have been removed rather than carried
-forward.
+Latest full suite: **812 passed, 1 skipped, 0 failed**. The Surya test is
+skipped because Surya and its licensed weights are not installed. Offline
+PostgreSQL bootstrap, 100-request permission-aware load, browser demo flows,
+and the eight-page Tesseract benchmark were also exercised.
 
-### Environment
+The 30-question paraphrase baseline meets its recall, leakage, and latency
+targets, but **strict citation correctness is only 27.59%**. OCR CER is above
+43% on both quality groups. The committed 60-question manifest fails audit.
+Docker configuration parses, but Docker daemon access is denied here, so
+container startup and reboot recovery remain unverified. This is not
+production-ready.
 
-- Backend interpreter: Python 3.14.4 at `backend/.venv/bin/python`.
-- The installed package set exactly matched `backend/requirements.lock.txt`.
-- `pip check`: `No broken requirements found.`
-- A separate disposable virtualenv was installed from the lock and used to
-  reproduce `make test` and live `make eval` against a newly created empty
-  database; it was removed after verification.
-- PostgreSQL, queried over the configured database connection: 18.7.
-- pgvector extension: 1.0.0.
-- Test database: isolated, newly created `*_test` database; no existing database
-  was dropped or reset.
-- Gemini was disabled, extractive answers were selected, and the E5 model was
-  loaded with `HF_HUB_OFFLINE=1`.
+All evaluation records are synthetic. Gemini and hosted services were
+disabled; evaluation and model loading were offline.
 
-Docker API access was denied, so the running container identity was not
-independently verified or restarted.
+## Environment
 
-### Full test suite
+- Python: 3.14.4 from `backend/.venv`.
+- Database: PostgreSQL 18.7 with pgvector 1.0.0. Isolated test runs migrate
+  fresh `*_test` databases and drop only the generated database.
+- Embeddings: cached `intfloat/multilingual-e5-small`, ONNX CPU, 384
+  dimensions, offline.
+- OCR: Tesseract languages `ara`, `eng`, `osd`.
+- Browser: Playwright's bundled Chromium executable; no browser download.
+- Hardware probe:
 
-Command:
-
-```bash
-make BACKEND_PYTHON=.venv-repro-check/bin/python test
-```
-
-Result:
-
-```text
-231 passed, 1 skipped, 0 failed
-SKIPPED [1] tests/test_ocr_browser.py:25: Surya is not installed; licence and weights are unverified
-```
-
-The Surya test is reported as skipped, not passed. Four dependency/test
-warnings were emitted.
-
-### Live evaluation on a fresh database
-
-The isolated database was created empty, then `make eval` ran migrations,
-seeded synthetic records, and performed live evaluation through PostgreSQL and
-the offline E5 model. The database URL was supplied privately through the process environment and is
-intentionally omitted.
-
-Command:
-
-```bash
-make BACKEND_PYTHON=.venv-repro-check/bin/python eval
-```
-
-Migration and seed output:
-
-```text
-Alembic head: e2b7a1c9d4f8
-documents: 120
-chunks: 120
-restricted_documents: 1
-```
-
-Measured results:
-
-| Metric | Tuning (45) | Held-out (15) |
-|---|---:|---:|
-| Hybrid recall@5 | 100% | 100% |
-| Lexical recall@5 | 62.5% | 66.67% |
-| Hybrid MRR | 100% | 100% |
-| Lexical MRR | 52.5% | 58.33% |
-| Citation correctness | 100% | 100% |
-| Abstention accuracy | 100% | 100% |
-| Observed leakage | 0 | 0 |
-| p50 search latency | 66.8 ms | 65.9 ms |
-| p95 search latency | 70.0 ms | 68.0 ms |
-
-Live output:
-
-```json
-{"seed": {"documents": 120, "chunks": 120, "restricted_documents": 1, "created_or_updated": 120}, "evaluation": {"mode": "live-postgresql-e5", "total": 60, "tuning": 45, "held_out": 15, "tuning_metrics": {"hybrid_recall_at_5": 1.0, "lexical_recall_at_5": 0.625, "hybrid_mrr": 1.0, "lexical_mrr": 0.525, "citation_correctness": 1.0, "abstention_accuracy": 1.0, "leakage": 0, "p50_seconds": 0.0668, "p95_seconds": 0.07}, "held_out_metrics": {"hybrid_recall_at_5": 1.0, "lexical_recall_at_5": 0.6667, "hybrid_mrr": 1.0, "lexical_mrr": 0.5833, "citation_correctness": 1.0, "abstention_accuracy": 1.0, "leakage": 0, "p50_seconds": 0.0659, "p95_seconds": 0.068}}}
-```
-
-This is the programmatic 60-question set built by `app.evaluate.build_questions`
-(45 tuning and 15 held out), not a verified run of the committed
-`backend/eval/questions.jsonl` or the new paraphrased evaluation requested in
-Phase 3. The committed file and the programmatic set must be audited for
-consistency. These metrics are not production evidence.
-
-### Offline embedding check
-
-Command:
-
-```bash
-cd backend
-DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 .venv/bin/python - <<'PY'
-import math
-from app.ai.search_e5 import MultilingualE5QueryEmbeddingAdapter
-
-adapter = MultilingualE5QueryEmbeddingAdapter()
-query = adapter.embed_query("offline model verification")
-passage = adapter.embed_passages(["synthetic verification passage"])[0]
-print(f"query_dimensions={len(query)}")
-print(f"passage_dimensions={len(passage)}")
-print(f"query_norm={math.sqrt(sum(value * value for value in query)):.6f}")
-print(f"passage_norm={math.sqrt(sum(value * value for value in passage)):.6f}")
-PY
-```
-
-The end-to-end `make eval` run above loaded cached model files offline and
-reported live metrics. A separate query/passage embedding probe returned:
-
-```text
-query_dimensions=384
-passage_dimensions=384
-query_norm=1.000000
-passage_norm=1.000000
-```
-
-### Reproducibility changes
-
-- Test/evaluation Make targets now explicitly use `backend/.venv`.
-- `make eval` is the live, offline PostgreSQL/E5 path; it refuses non-test
-  databases, checks PostgreSQL/pgvector versions, applies migrations, seeds
-  synthetic data, and launches the API on loopback for the run.
-- Docker and README dependency installation now use the fully pinned
-  `backend/requirements.lock.txt`.
-- Compose targets `pgvector/pgvector:1.0.0-pg18`, database `cavt_test`, and
-  loopback port `127.0.0.1:5433`.
-- No references to the former temporary external environment remain in the repository.
-
-### Phase 1 open problems / next steps
-
-- The separate disposable virtualenv reproduced the locked install and both
-  Make targets; it was removed after verification.
-- `docker ps` failed with `permission denied` on `/var/run/docker.sock`; Compose
-  was parsed and checked, but the actual container image/name could not be
-  inspected or restarted. To inspect it with elevated Docker access, run:
-
-  ```bash
-  sudo docker ps --format '{{.Names}} {{.Image}} {{.Ports}}'
+  ```text
+  CPU: AMD Ryzen 7 7435HS, 16 logical CPUs
+  MemTotal: 7,412,432 kB
+  MemAvailable: 2,264,820 kB
+  GPU: NVIDIA GeForce RTX 2050, 4,096 MiB
   ```
 
-- Load, browser, and OCR measurements will be rerun in their relevant phases.
+  E5 inference used CPU.
 
-## Phase 2 — Permissions
+## Full test suite
 
-### Scope and implementation
+Command: `make test`
 
-- Added 15 restricted synthetic records: five reviewer-role records, five
-  staff-role records, and five records granted directly to `cavt-staff-two`.
-- Added one superseded version fixture to test version-family ACL filtering.
-- Added ACL-filtered direct chunk, version-history, and follow-up-list APIs.
-- Seeded a synthetic filename per record so denied responses can be checked for
-  filename leakage without using real files.
-- Added a PostgreSQL integration matrix for four users, 16 restricted/version
-  records, and nine surfaces: vector, full-text, hybrid, answer, document ID,
-  chunk ID, version history, follow-up list, and filing (576 matrix cases).
-- Denied-response checks cover titles, references/IDs, filenames, and source
-  snippets. Existing and absent IDs are compared for document, chunk, version,
-  and filing responses. Permission revoked after preview is rejected at
-  confirmation.
+```text
+812 passed, 1 skipped, 4 warnings in 24.84s
+SKIPPED [1] tests/test_ocr_browser.py:35:
+Surya is not installed; licence and weights are unverified
+```
 
-### ACL mutation check
+The one skipped test is not counted as passed. The four warnings were
+dependency deprecations and short test-only JWT keys.
 
-The read ACL predicate was temporarily removed from the shared search
-eligibility filters. The targeted PostgreSQL test failed as intended:
+## Reproducibility and startup bootstrap
+
+Command: `make bootstrap-test`
+
+```json
+{
+  "database": "isolated-and-dropped",
+  "seed": {
+    "documents": 120,
+    "chunks": 120,
+    "restricted_documents": 15,
+    "created_or_updated": 120
+  },
+  "bootstrap_test": {
+    "disabled_boot": {
+      "synthetic_seeded": false,
+      "reason": "bootstrap disabled"
+    },
+    "first_boot": {
+      "synthetic_seeded": true,
+      "seed": {
+        "documents": 120,
+        "chunks": 120,
+        "restricted_documents": 15,
+        "created_or_updated": 120
+      }
+    },
+    "repeat_boot": {
+      "synthetic_seeded": false,
+      "reason": "synthetic corpus exists"
+    }
+  }
+}
+```
+
+This verifies the opt-in bootstrap is disabled by default, seeds 120 synthetic
+records (15 restricted) on an empty isolated database, and does not reseed on
+repeat startup. Docker Compose was validated with
+`env POSTGRES_PASSWORD=validation-only JWT_SECRET_KEY=validation-only docker compose config --quiet`
+(exit 0). Both secrets are now required from the ignored root `.env`; there is
+no committed fallback secret.
+
+**Docker runtime status:** `docker compose ps` failed with
+`permission denied` on `/var/run/docker.sock`. The app/container startup,
+existing `cavt-db` reuse, and reboot recovery could not be verified. With
+appropriate sudo access, the exact command is:
 
 ```bash
-cd backend
-HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
-  .venv/bin/python -m pytest -q tests/test_postgres_permissions.py \
-  -k 'vector and cavt-reviewer and SYN-109'
+sudo docker compose up --build
 ```
+
+If reusing an existing PostgreSQL volume, `POSTGRES_PASSWORD` in the ignored
+root `.env` must match that volume's password.
+
+## Permissions
+
+- 15 restricted synthetic records cover staff, reviewer, and direct-user ACLs.
+- PostgreSQL matrix: four users × 16 restricted/version records × nine
+  surfaces (vector, full-text, hybrid, answer, document ID, chunk ID, version
+  history, follow-up list, and filing suggestion).
+- Denied-response checks cover titles, snippets, filenames, and counts;
+  restricted and nonexistent IDs are compared.
+- Permission revocation between preview and confirmation is rejected.
+
+ACL mutation evidence: removing the shared read-ACL predicate made the
+reviewer/vector leakage case fail:
 
 ```text
 FAILED ...[vector-SYN-109-cavt-reviewer]
@@ -182,32 +123,170 @@ AssertionError: ('cavt-reviewer', 'SYN-109', 'vector')
 1 failed, 577 deselected
 ```
 
-The ACL predicate was restored before the full-suite run.
+The ACL predicate was restored. The current full suite passes; current measured
+load responses had zero permission violations.
 
-### Full PostgreSQL test suite
+## Evaluation
 
-Command:
+### Committed 60-question manifest audit
 
-```bash
-make test
-```
-
-Result:
+Command: `make eval-audit` (exit 1; expected while known manifest defects
+remain; expected answers were not edited).
 
 ```text
-809 passed, 1 skipped, 0 failed, 4 warnings in 23.56s
-SKIPPED [1] tests/test_ocr_browser.py:25: Surya is not installed; licence and weights are unverified
+questions=60; tuning=45; held_out=15
+missing expected IDs=0
+permission mismatches=4
+category/expected-record mismatches=45
+query-language mismatches=23
+cross-language-flag mismatches=4
+scanned cases without scanned-page evidence=2
+missing required behavior categories=0
 ```
 
-The skip is not counted as a pass. The test run used PostgreSQL 18 with
-pgvector 1.0.0, the offline E5 model, synthetic data, extractive answers, and
-Gemini disabled.
+The failing question IDs are emitted by the command. The manifest is not
+treated as a valid evaluation set.
 
-### Open problems / next steps
+### Curated 30-question paraphrase baseline
 
-- Docker API access remains unavailable to this process, so the container
-  identity has not been independently inspected.
-- Phase 3: audit the committed evaluation manifest and run the new paraphrased
-  questions without tuning on the held-out set.
+Command: `make eval-phase3`. This was run once on the isolated PostgreSQL/E5
+path, before tuning; it has no tuning or held-out subset. It was not rerun,
+and no expected answers were changed.
 
-The application is not production-ready.
+| Language | Questions | Recall@5 | MRR | Strict citations | Answer p50 | Answer p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Arabic | 15 | 0.8846 | 0.7423 | 3/15 (20.00%) | Not retained | 77.5 ms |
+| English | 15 | 0.8333 | 0.6806 | 5/14 (35.71%) | Not retained | 80.6 ms |
+| Overall | 30 | 0.8600 | 0.7127 | 8/29 (27.59%) | 69.4 ms | 77.5 ms |
+
+Other measured outcomes: abstention **2/2**, restricted leakage **0**, both
+contradictory sources cited **0/2**, and superseded-as-latest violations **0**.
+Lexical recall@5 on this same paraphrase set was **0.00**.
+
+| Target | Result |
+|---|---|
+| Recall@5 ≥ 0.85 | Overall 0.86; Arabic 0.8846 pass, English 0.8333 below target |
+| Citation correctness 100% | **Fail:** 8/29 (27.59%) |
+| Leakage 0 | Pass: 0 |
+| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 80.6 ms |
+
+Failed question IDs: `CAVT-P3-003`, `004`, `008–011`, `013–019`, and
+`021–027`. The first run did not preserve individual failure causes; later
+instrumentation was added, but this baseline was not rerun.
+
+The comparison above is on the same 30 paraphrased questions. It shows the
+hybrid path's 0.86 recall@5 versus 0.00 for the old lexical matcher. Citation
+metrics apply only to the extractive-answer pipeline, not the lexical search
+alone. The two systems must not be compared using the different 60-question
+sets.
+
+The committed 60-question manifest and the programmatically generated
+60-question set used by `make eval` are separate datasets. An earlier
+programmatic-set run reported tuning/held-out hybrid recall of 1.0/1.0 and
+lexical recall of 0.625/0.6667; it is not repeated here and is not a result for
+the committed manifest. That earlier seed summary miscounted restricted
+records; the bootstrap run above verifies the corrected count of 15.
+
+## Load test
+
+Command: `make load-test` (fresh isolated PostgreSQL database, 3 workers, 100
+requests).
+
+```json
+{
+  "concurrency": 3,
+  "users": ["cavt-staff", "cavt-reviewer", "cavt-load-observer"],
+  "requests": 100,
+  "http_200_count": 100,
+  "errors": 0,
+  "responses_checked": 100,
+  "document_results_checked": 1373,
+  "permission_violations": [],
+  "p50_seconds": 0.0696,
+  "p95_seconds": 0.0805,
+  "target_p95_seconds": 3.0
+}
+```
+
+## OCR
+
+Commands:
+
+```bash
+tesseract --list-langs
+cd backend && HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+  .venv/bin/python -m app.ocr_benchmark
+```
+
+Tesseract reported `ara`, `eng`, and `osd`. The benchmark rendered eight
+synthetic Arabic pages at 300 DPI with `arabic_reshaper` and `python-bidi`,
+processed them using grayscale/autocontrast/thresholding, and normalized
+Tesseract visual RTL output back to logical text before calculating CER:
+
+| Quality | Pages | CER | Seconds/page |
+|---|---:|---:|---:|
+| Clean | 6 | 0.4341 | 0.1701 |
+| Low quality | 2 | 0.4400 | 0.1756 |
+| All | 8 | — | 0.1715 average; p50 0.1756; p95 0.1985 |
+
+Sample image: [backend/eval/ocr_sample.png](./backend/eval/ocr_sample.png)
+
+```text
+Ground truth: طلب مشتريات معتمد رقم 1
+Raw Tesseract: 1 مقر دمتعم تايرتشم باط
+```
+
+OCR is measured but not accurate enough for unattended use.
+
+## Browser and demo safety
+
+Command: `make browser-test` (isolated synthetic database, bundled Chromium).
+
+```json
+{
+  "api_status": "System ready",
+  "login": "passed",
+  "search_answer": "answered",
+  "citation_elements": 1,
+  "prompt_injection_state": "answered",
+  "filing_previews_created": 2,
+  "reviewer_reject": "passed",
+  "reviewer_approve": "passed",
+  "preview_statuses": {"1": "rejected", "2": "approved"},
+  "source_hash_checks": 6,
+  "source_hashes_unchanged": true,
+  "external_requests_blocked": 0,
+  "arabic_direction": "rtl",
+  "arabic_language": "ar",
+  "mobile_document_width": 390
+}
+```
+
+Login, cited search, prompt-injection fixture handling, reviewer approve/reject,
+source-hash checks, Arabic RTL, and mobile width passed. Browser external
+requests were blocked and none were attempted. This does not prove the entire
+host was physically disconnected from the network.
+
+## Secret scan
+
+- A key-pattern scan of current repository files found no matches.
+- `git log --all -G` for the same Gemini-key patterns found no matching commit
+  diffs.
+- `backend/tests/test_closing_gap.py` also includes a repository scan test.
+- No key values are printed or stored in the report. Gemini remains disabled.
+
+## Remaining issues
+
+1. Strict citation correctness (27.59%) and contradiction handling (0/2) need
+   substantial improvement before relying on answers.
+2. The legacy 60-question manifest remains inconsistent and must be corrected
+   only after factual review of each expectation.
+3. Arabic OCR CER remains 43–44%; human verification is required.
+4. Per-language answer p50 values were not retained in the one-pass baseline;
+   they are reported as unavailable rather than inferred.
+5. Surya remains untested/skipped; this was intentionally not installed.
+6. Docker startup and reboot recovery are blocked by Docker socket permissions.
+7. Offline flags and zero external browser requests were verified, but a
+   physically disconnected-network app startup was not.
+
+Do not describe the system as production-ready.

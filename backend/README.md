@@ -298,26 +298,35 @@ Generate the 120-record synthetic corpus:
 make synthetic
 ```
 
-The checked-in evaluation fixture has 45 tuning questions and 15 held-out
-questions. `make eval-audit` checks the programmatically built fixture without
-rewriting saved expected answers. For live evaluation, point `backend/.env` at
-an isolated PostgreSQL database whose name
-ends in `_test`, start the database, then run `make eval` from the repository
-root. This migrates the schema, seeds synthetic records, starts the API on
-loopback, and reports live PostgreSQL/E5 results. Gemini stays disabled and
-model loading is offline. Use `make eval-audit` for fixture validation only;
-that command does not measure retrieval quality.
+The legacy checked-in evaluation file contains 45 tuning questions and 15
+held-out questions. `make eval-audit` audits that file and returns nonzero when
+it finds incorrect expected records, ACL mismatches, or invalid language tags.
+The current audit reports known problems; the file is left unchanged pending
+review of its expected answers.
+
+`make eval` runs the separate programmatically built 60-question legacy set.
+`make eval-phase3` runs the curated 30-question paraphrase baseline once, with
+no tuning or held-out questions. Both commands create an isolated PostgreSQL
+database from the loopback `*_test` connection, migrate and seed it, start the
+API on loopback, then drop only that generated database. Gemini remains
+disabled and model loading is offline. `make load-test` exercises three
+permission-distinct users over 100 requests; `make bootstrap-test` verifies
+opt-in startup seeding and restart idempotency.
 
 ## Docker and PostgreSQL
 
 ```bash
-docker compose up --build
+make docker-up
 ```
 
-This starts a loopback-only PostgreSQL/pgvector service and the FastAPI app.
-Set a private `JWT_SECRET_KEY`, and optionally `ANSWER_MODE=gemini` and
-`GEMINI_API_KEY` in the shell environment. The `app` container runs Alembic
-before Uvicorn. Docker is for isolated local/test use, not production deployment.
+This starts loopback-only PostgreSQL/pgvector and the FastAPI app. On first
+start, the app migrates the schema and seeds the synthetic corpus into the
+`*_test` database; restarts preserve existing records and previews. The app
+uses the cached host model under `~/.cache/huggingface` in offline mode and
+keeps Gemini disabled. Set `POSTGRES_PASSWORD` and `JWT_SECRET_KEY` in the
+ignored root `.env` file; for an existing database volume, the database
+password must match that volume. Never commit credentials. Docker is for
+isolated local/test use, not production deployment.
 
 ## Test
 

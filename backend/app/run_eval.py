@@ -1,8 +1,12 @@
+import argparse
+import asyncio
 import json
 import os
 import socket
 import threading
 import time
+import uuid
+from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 
@@ -10,11 +14,14 @@ import uvicorn
 from alembic import command
 from alembic.config import Config
 from packaging.version import Version
-from sqlalchemy import text
+from pydantic import SecretStr
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 
 from app.config import BACKEND_DIR, settings
-from app.database import get_engine
+from app.database import get_engine, get_session_factory
 from app.eval_audit import audit
+from app.eval_manifest import audit_phase3_questions, load_questions
 from app.live_evaluate import run_live
 from app.postgres_seed import seed
 
@@ -32,6 +39,13 @@ def _validate_database() -> None:
     if settings.database_url is None:
         raise RuntimeError("Evaluation requires DATABASE_URL.")
 
+    database_url = settings.database_url.get_secret_value()
+    url = make_url(database_url)
+    if url.host not in {"127.0.0.1", "localhost", "::1"}:
+        raise RuntimeError("Evaluation requires a loopback PostgreSQL database.")
+    if not url.database or not url.database.endswith("_test"):
+        raise RuntimeError("Refusing to evaluate outside a *_test database.")
+
     engine = get_engine()
     with engine.connect() as connection:
         database_name = connection.execute(text("select current_database()")).scalar_one()
@@ -40,9 +54,56 @@ def _validate_database() -> None:
         ).scalar_one()
 
     if not database_name.endswith("_test"):
-        raise RuntimeError("Refusing to seed evaluation data outside a *_test database.")
+        raise RuntimeError("Refusing to evaluate outside a *_test database.")
     if server_version < 180000:
         raise RuntimeError("Live evaluation requires PostgreSQL 18 or newer.")
+
+
+def _create_isolated_database() -> tuple[SecretStr, str, str]:
+    if settings.database_url is None:
+        raise RuntimeError("Evaluation requires DATABASE_URL.")
+    original_url = settings.database_url
+    database_url = original_url.get_secret_value()
+    base_url = make_url(database_url)
+    database_name = f"cavt_eval_{uuid.uuid4().hex[:12]}_test"
+    admin_engine = create_engine(
+        base_url.set(database="postgres"),
+        isolation_level="AUTOCOMMIT",
+    )
+    try:
+        with admin_engine.connect() as connection:
+            server_version = connection.execute(
+                text("select current_setting('server_version_num')::integer")
+            ).scalar_one()
+            if server_version < 180000:
+                raise RuntimeError(
+                    "Live evaluation requires PostgreSQL 18 or newer."
+                )
+            connection.execute(text(f"CREATE DATABASE {database_name}"))
+    finally:
+        admin_engine.dispose()
+
+    get_engine().dispose()
+    settings.database_url = SecretStr(
+        base_url.set(database=database_name).render_as_string(
+            hide_password=False
+        )
+    )
+    get_engine.cache_clear()
+    get_session_factory.cache_clear()
+    return original_url, database_url, database_name
+
+
+def _drop_isolated_database(database_url: str, database_name: str) -> None:
+    admin_engine = create_engine(
+        make_url(database_url).set(database="postgres"),
+        isolation_level="AUTOCOMMIT",
+    )
+    try:
+        with admin_engine.connect() as connection:
+            connection.execute(text(f"DROP DATABASE IF EXISTS {database_name}"))
+    finally:
+        admin_engine.dispose()
 
 
 def _validate_pgvector() -> None:
@@ -88,46 +149,165 @@ def _wait_until_ready(
     raise RuntimeError("Evaluation API health check failed.")
 
 
-def run() -> dict:
-    if not audit()["passed"]:
-        raise RuntimeError("Evaluation manifest audit failed.")
+def run(
+    questions_path: Path | None = None,
+    *,
+    browser_smoke: bool = False,
+    load_test: bool = False,
+    bootstrap_test: bool = False,
+) -> dict:
+    modes = (browser_smoke, load_test, bootstrap_test)
+    if sum(modes) > 1:
+        raise ValueError("Smoke-test modes cannot be combined.")
+    if any(modes) and questions_path is not None:
+        raise ValueError(
+            "Smoke-test modes and a question manifest cannot be combined."
+        )
+    questions = None
+    question_audit = None
+    if any(modes):
+        pass
+    elif questions_path is None:
+        question_audit = audit()
+    else:
+        questions = load_questions(questions_path)
+        question_audit = audit_phase3_questions(questions)
+        if not question_audit["passed"]:
+            raise RuntimeError(
+                f"Phase 3 question manifest audit failed: "
+                f"{question_audit['errors']}"
+            )
     if os.environ.get("HF_HUB_OFFLINE") != "1":
         raise RuntimeError("Evaluation requires HF_HUB_OFFLINE=1.")
 
     _validate_database()
-    command.upgrade(Config(str(BACKEND_DIR / "alembic.ini")), "head")
-    _validate_pgvector()
-    seed_result = seed()
-
-    listener = _create_listener()
-    port = listener.getsockname()[1]
-    config = uvicorn.Config(
-        "app.main:app",
-        host=HOST,
-        port=port,
-        log_level="warning",
+    original_settings_url, database_url, database_name = (
+        _create_isolated_database()
     )
-    server = uvicorn.Server(config)
-    thread = threading.Thread(
-        target=server.run,
-        kwargs={"sockets": [listener]},
-        name="cavt-eval-api",
-        daemon=True,
-    )
+    listener = None
+    thread = None
+    server = None
     try:
-        thread.start()
-        _wait_until_ready(server, thread, port)
-        metrics = run_live(f"http://{HOST}:{port}")
-    finally:
-        server.should_exit = True
-        if thread.ident is not None:
-            thread.join(timeout=10)
-        listener.close()
-        if thread.is_alive():
-            raise RuntimeError("Evaluation API did not shut down cleanly.")
+        command.upgrade(Config(str(BACKEND_DIR / "alembic.ini")), "head")
+        _validate_pgvector()
+        if bootstrap_test:
+            from app.bootstrap import run as run_bootstrap
 
-    return {"seed": seed_result, "evaluation": metrics}
+            old_bootstrap_setting = os.environ.get("BOOTSTRAP_SYNTHETIC_DATA")
+            try:
+                os.environ["BOOTSTRAP_SYNTHETIC_DATA"] = "false"
+                disabled_boot = run_bootstrap()
+                os.environ["BOOTSTRAP_SYNTHETIC_DATA"] = "true"
+                first_boot = run_bootstrap()
+                second_boot = run_bootstrap()
+            finally:
+                if old_bootstrap_setting is None:
+                    os.environ.pop("BOOTSTRAP_SYNTHETIC_DATA", None)
+                else:
+                    os.environ["BOOTSTRAP_SYNTHETIC_DATA"] = old_bootstrap_setting
+            if disabled_boot.get("synthetic_seeded"):
+                raise RuntimeError("Bootstrap seeded despite being disabled.")
+            if not first_boot.get("synthetic_seeded"):
+                raise RuntimeError(f"First bootstrap did not seed: {first_boot}")
+            if second_boot.get("synthetic_seeded") or second_boot.get("reason") != (
+                "synthetic corpus exists"
+            ):
+                raise RuntimeError(f"Repeated bootstrap was not idempotent: {second_boot}")
+            seed_result = first_boot["seed"]
+            if (
+                seed_result["documents"] != 120
+                or seed_result["restricted_documents"] != 15
+            ):
+                raise RuntimeError(f"Bootstrap corpus counts are incorrect: {seed_result}")
+            metrics = {
+                "disabled_boot": disabled_boot,
+                "first_boot": first_boot,
+                "repeat_boot": second_boot,
+            }
+        else:
+            seed_result = seed()
+            listener = _create_listener()
+            port = listener.getsockname()[1]
+            config = uvicorn.Config(
+                "app.main:app",
+                host=HOST,
+                port=port,
+                log_level="warning",
+            )
+            server = uvicorn.Server(config)
+            thread = threading.Thread(
+                target=server.run,
+                kwargs={"sockets": [listener]},
+                name="cavt-eval-api",
+                daemon=True,
+            )
+            thread.start()
+            _wait_until_ready(server, thread, port)
+            if browser_smoke:
+                from app.browser_smoke import run as run_browser_smoke
+
+                metrics = asyncio.run(
+                    run_browser_smoke(f"http://{HOST}:{port}")
+                )
+            elif load_test:
+                from app.live_load_test import run as run_load_test
+
+                metrics = run_load_test(f"http://{HOST}:{port}", requests=100)
+            else:
+                metrics = run_live(
+                    f"http://{HOST}:{port}",
+                    questions=questions,
+                )
+    finally:
+        if server is not None:
+            server.should_exit = True
+        if thread is not None and thread.ident is not None:
+            thread.join(timeout=10)
+        if listener is not None:
+            listener.close()
+        try:
+            if thread is not None and thread.is_alive():
+                raise RuntimeError("Evaluation API did not shut down cleanly.")
+            get_engine().dispose()
+            get_engine.cache_clear()
+            get_session_factory.cache_clear()
+            _drop_isolated_database(database_url, database_name)
+        finally:
+            settings.database_url = original_settings_url
+            get_engine.cache_clear()
+            get_session_factory.cache_clear()
+
+    result = {"database": "isolated-and-dropped", "seed": seed_result}
+    if browser_smoke:
+        result["browser_smoke"] = metrics
+    elif load_test:
+        result["load_test"] = metrics
+    elif bootstrap_test:
+        result["bootstrap_test"] = metrics
+    else:
+        result["evaluation"] = metrics
+    if not any(modes) and questions_path is not None:
+        result["question_audit"] = question_audit
+    elif not any(modes):
+        result["legacy_manifest_audit"] = question_audit
+    return result
 
 
 if __name__ == "__main__":
-    print(json.dumps(run(), ensure_ascii=False))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--questions", type=Path)
+    parser.add_argument("--browser-smoke", action="store_true")
+    parser.add_argument("--load-test", action="store_true")
+    parser.add_argument("--bootstrap-test", action="store_true")
+    arguments = parser.parse_args()
+    print(
+        json.dumps(
+            run(
+                arguments.questions,
+                browser_smoke=arguments.browser_smoke,
+                load_test=arguments.load_test,
+                bootstrap_test=arguments.bootstrap_test,
+            ),
+            ensure_ascii=False,
+        )
+    )

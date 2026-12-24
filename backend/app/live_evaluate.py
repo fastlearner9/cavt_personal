@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_engine
-from app.models import Document, User
 from app.evaluate import build_questions
+from app.models import Document, User
+from app.phase3_live_evaluate import run_phase3_evaluation
 from app.services.local_demo_search import LocalDemoSearchService
 
 
@@ -36,10 +37,27 @@ def _mrr(rankings: list[list[str]], expected: list[list[str]]) -> float:
     return statistics.fmean(reciprocal_ranks) if reciprocal_ranks else 0.0
 
 
-def run_live(base_url: str = "http://127.0.0.1:8765") -> dict:
+def run_live(
+    base_url: str = "http://127.0.0.1:8765",
+    *,
+    questions: list[dict] | None = None,
+) -> dict:
     if settings.demo_mode:
         raise RuntimeError("Live evaluation refuses DEMO_MODE=true.")
-    questions = build_questions()
+    phase3_questions = questions
+    questions = questions or build_questions()
+    if phase3_questions is not None:
+        with httpx.Client(base_url=base_url, timeout=60) as client:
+            tokens = {
+                "staff": _login(client, "cavt-staff"),
+                "staff-two": _login(client, "cavt-staff-two"),
+                "reviewer": _login(client, "cavt-reviewer"),
+            }
+            return {
+                "mode": "live-postgresql-e5-phase3",
+                **run_phase3_evaluation(client, phase3_questions, tokens),
+            }
+
     tune = [question for question in questions if not question["held_out"]]
     held_out = [question for question in questions if question["held_out"]]
     results = {

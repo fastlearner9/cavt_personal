@@ -1,11 +1,14 @@
-import os
+import json
+import re
 import subprocess
 import tempfile
 import time
+import unicodedata
+from pathlib import Path
 
 import arabic_reshaper
 from bidi.algorithm import get_display
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 
 GROUND_TRUTH = [
@@ -18,6 +21,10 @@ GROUND_TRUTH = [
     "إيداع الوثائق رقم 7",
     "قائمة الإجراءات المعلقة رقم 8",
 ]
+FONT_PATH = Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf")
+SAMPLE_IMAGE = Path(__file__).resolve().parents[1] / "eval" / "ocr_sample.png"
+LOW_QUALITY_PAGES = {5, 8}
+DPI = 300
 
 
 def levenshtein(a: str, b: str) -> int:
@@ -36,59 +43,134 @@ def levenshtein(a: str, b: str) -> int:
     return previous[-1]
 
 
-def run() -> dict:
-    font_path = "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"
-    font = ImageFont.truetype(font_path, 34)
-    chars = 0
-    errors = 0
-    seconds = []
-    low_quality = 0
+def _normalize_for_cer(text: str) -> str:
+    normalized = unicodedata.normalize("NFC", text)
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _render_page(text: str, font: ImageFont.FreeTypeFont) -> Image.Image:
+    image = Image.new("RGB", (1400, 280), "white")
+    draw = ImageDraw.Draw(image)
+    shaped = arabic_reshaper.reshape(text)
+    display = get_display(shaped)
+    draw.text((700, 110), display, font=font, fill="black", anchor="mm")
+    return image
+
+
+def _degrade(image: Image.Image, page_number: int) -> Image.Image:
+    if page_number not in LOW_QUALITY_PAGES:
+        return image
+    degraded = image.filter(ImageFilter.GaussianBlur(1.2))
+    pixels = degraded.load()
+    for y in range(0, degraded.height, 8):
+        for x in range(0, degraded.width, 17):
+            pixels[x, y] = (220, 220, 220)
+    return degraded
+
+
+def _preprocess(image: Image.Image) -> Image.Image:
+    grayscale = ImageOps.autocontrast(image.convert("L"))
+    return grayscale.point(lambda pixel: 255 if pixel > 165 else 0)
+
+
+def _run_tesseract(path: Path) -> tuple[str, float]:
+    started = time.perf_counter()
+    result = subprocess.run(
+        [
+            "tesseract",
+            str(path),
+            "stdout",
+            "-l",
+            "ara+eng",
+            "--psm",
+            "6",
+            "--dpi",
+            str(DPI),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    elapsed = time.perf_counter() - started
+    if result.returncode != 0:
+        raise RuntimeError(f"Tesseract failed: {result.stderr.strip()}")
+    return result.stdout, elapsed
+
+
+def run(sample_image_path: Path | None = None) -> dict:
+    if not FONT_PATH.is_file():
+        raise RuntimeError(f"Arabic font is missing: {FONT_PATH}")
+    font = ImageFont.truetype(str(FONT_PATH), 54)
+    sample_image_path = sample_image_path or SAMPLE_IMAGE
+    metrics = {
+        "clean": {"characters": 0, "errors": 0, "seconds": []},
+        "low_quality": {"characters": 0, "errors": 0, "seconds": []},
+    }
+    sample_raw_output = ""
+    sample_image_path.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory() as directory:
-        for index, truth in enumerate(GROUND_TRUTH, start=1):
-            image = Image.new("RGB", (1000, 180), "white")
-            draw = ImageDraw.Draw(image)
-            shaped = arabic_reshaper.reshape(truth)
-            display = get_display(shaped)
-            draw.text((500, 70), display, font=font, fill="black", anchor="mm")
-            if index in {5, 8}:
-                low_quality += 1
-                image = image.filter(ImageFilter.GaussianBlur(1.2))
-                pixels = image.load()
-                for y in range(0, image.height, 8):
-                    for x in range(0, image.width, 17):
-                        pixels[x, y] = (220, 220, 220)
-            path = os.path.join(directory, f"synthetic-arabic-{index}.png")
-            image.save(path)
-
-            started = time.perf_counter()
-            result = subprocess.run(
-                ["tesseract", path, "stdout", "-l", "ara+eng", "--psm", "6"],
-                capture_output=True,
-                text=True,
-                timeout=30,
+        for page_number, truth in enumerate(GROUND_TRUTH, start=1):
+            quality = (
+                "low_quality"
+                if page_number in LOW_QUALITY_PAGES
+                else "clean"
             )
-            seconds.append(time.perf_counter() - started)
-            if result.returncode != 0:
-                raise RuntimeError("Tesseract failed.")
-            recognized = "".join(
-                char for char in result.stdout.strip() if not char.isspace()
-            )
-            truth_compact = "".join(char for char in truth if not char.isspace())
-            chars += len(truth_compact)
-            errors += levenshtein(truth_compact, recognized)
+            image = _degrade(_render_page(truth, font), page_number)
+            path = Path(directory) / f"synthetic-arabic-{page_number}.png"
+            image.save(path, dpi=(DPI, DPI))
+            if page_number == 1:
+                image.save(sample_image_path, dpi=(DPI, DPI))
 
+            processed_path = Path(directory) / f"processed-{page_number}.png"
+            _preprocess(image).save(processed_path, dpi=(DPI, DPI))
+            raw_output, elapsed = _run_tesseract(processed_path)
+            if page_number == 1:
+                sample_raw_output = raw_output.strip()
+            expected = _normalize_for_cer(truth)
+            recognized = _normalize_for_cer(get_display(raw_output))
+            group = metrics[quality]
+            group["characters"] += len(expected)
+            group["errors"] += levenshtein(expected, recognized)
+            group["seconds"].append(elapsed)
+
+    quality_results = {}
+    for quality, values in metrics.items():
+        quality_results[quality] = {
+            "pages": len(values["seconds"]),
+            "character_error_rate": round(
+                values["errors"] / values["characters"], 4
+            ),
+            "seconds_per_page": round(
+                sum(values["seconds"]) / len(values["seconds"]),
+                4,
+            ),
+        }
+    all_seconds = [
+        elapsed
+        for values in metrics.values()
+        for elapsed in values["seconds"]
+    ]
+    ordered_seconds = sorted(all_seconds)
     return {
         "pages": len(GROUND_TRUTH),
-        "low_quality_pages": low_quality,
-        "tesseract_languages": ["ara", "eng"],
-        "character_error_rate": round(errors / chars, 4) if chars else None,
-        "seconds_per_page": round(sum(seconds) / len(seconds), 4),
-        "p50_seconds": round(sorted(seconds)[len(seconds) // 2 - 1], 4),
-        "p95_seconds": round(sorted(seconds)[int(len(seconds) * 0.95) - 1], 4),
+        "dpi": DPI,
+        "languages": ["ara", "eng"],
+        "rendering": "arabic_reshaper + python-bidi; right-to-left display",
+        "preprocessing": "grayscale, autocontrast, threshold at 165",
+        "cer_formula": "Levenshtein(reference, python-bidi RTL-normalized OCR) / reference characters; NFC and whitespace-normalized",
+        "quality": quality_results,
+        "seconds_per_page": round(sum(all_seconds) / len(all_seconds), 4),
+        "p50_seconds": round(ordered_seconds[len(ordered_seconds) // 2], 4),
+        "p95_seconds": round(ordered_seconds[-1], 4),
+        "sample": {
+            "image": str(sample_image_path),
+            "ground_truth": GROUND_TRUTH[0],
+            "raw_output": sample_raw_output,
+        },
     }
 
 
 if __name__ == "__main__":
-    import json
     print(json.dumps(run(), ensure_ascii=False))

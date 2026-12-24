@@ -25,6 +25,12 @@ def seed() -> dict:
         raise RuntimeError("PostgreSQL seed refuses DEMO_MODE=true.")
     engine = get_engine()
     records = generate()
+    baseline_users = {"cavt-staff", "cavt-reviewer"}
+    restricted_ids = [
+        record["external_id"]
+        for record in records
+        if not baseline_users.issubset(record["acl"]["users"])
+    ]
     adapter = MultilingualE5QueryEmbeddingAdapter()
 
     with Session(engine) as session, session.begin():
@@ -211,7 +217,7 @@ def seed() -> dict:
             "documents": session.query(Document).count(),
             "chunks": session.query(Chunk).count(),
             "restricted_documents": session.query(Document).filter(
-                Document.source_record_id == "SYN-119"
+                Document.source_record_id.in_(restricted_ids)
             ).count(),
             "created_or_updated": created,
         }
