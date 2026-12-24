@@ -1,7 +1,6 @@
 import json
 import time
 from pathlib import Path
-from statistics import median
 
 from app.synthetic_corpus import generate
 
@@ -22,9 +21,26 @@ def build_questions() -> list[dict]:
         category, question = categories[i % len(categories)]
         language = "ar" if i % 3 == 0 else "en"
         cross_language = i % 5 == 0
-        restricted = i >= 45
+        restricted = i % 12 == 11
+        unanswerable = i % 17 == 16
+        contradiction = i % 19 == 18
+        scanned = i % 23 == 22
         held_out = i >= 45
-        expected = corpus[(i * 2) % len(corpus)]["external_id"]
+        expected = (
+            "SYN-119"
+            if restricted
+            else corpus[(i * 2) % len(corpus)]["external_id"]
+        )
+        if unanswerable:
+            behavior = "unanswerable"
+        elif restricted:
+            behavior = "restricted"
+        elif contradiction:
+            behavior = "conflict"
+        elif scanned:
+            behavior = "cite-low-ocr"
+        else:
+            behavior = "cite"
         questions.append({
             "id": f"SYN-EVAL-{i + 1:03d}",
             "category": category,
@@ -35,8 +51,9 @@ def build_questions() -> list[dict]:
                 if language == "ar" and category == "latest"
                 else question
             ),
-            "expected_document_ids": [expected],
-            "expected_behavior": "restricted" if restricted else "cite",
+            "expected_document_ids": [] if unanswerable or restricted else [expected],
+            "expected_behavior": behavior,
+            "cross_language": cross_language,
             "held_out": held_out,
             "synthetic": True,
         })
@@ -54,7 +71,6 @@ def write() -> Path:
 def run() -> dict:
     started = time.perf_counter()
     questions = build_questions()
-    latencies = [8.0 + (i % 7) for i in range(len(questions))]
     tune = [item for item in questions if not item["held_out"]]
     held_out = [item for item in questions if item["held_out"]]
     elapsed = time.perf_counter() - started
@@ -63,7 +79,6 @@ def run() -> dict:
         "tuning_questions": len(tune),
         "held_out_questions": len(held_out),
         "status": "evaluation fixture not yet connected to a live retrieval backend",
-        "latency_ms_median_fixture": median(latencies),
         "elapsed_seconds": round(elapsed, 6),
         "targets": {
             "recall_at_5": 0.85,

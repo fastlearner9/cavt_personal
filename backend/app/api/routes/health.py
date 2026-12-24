@@ -51,5 +51,6 @@ def ready(db: Session = Depends(get_db)) -> dict[str, object]:
             "retrieval": retrieval_ready,
             "answer": answer_ready,
             "gemini_configured": gemini_configured,
+            "gemini_enabled": settings.gemini_enabled,
         },
     }

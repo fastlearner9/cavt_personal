@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     cors_allowed_origins: list[str] = Field(default_factory=list)
     demo_mode: bool = False
     answer_mode: str = "extractive"
+    gemini_enabled: bool = False
     embedding_mode: str = "disabled"
     ingestion_mode: str = "mock"
     gemini_api_key: SecretStr | None = None

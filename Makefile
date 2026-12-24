@@ -5,7 +5,7 @@ synthetic:
 	cd backend && python -m app.evaluate
 
 eval:
-	cd backend && python -m app.evaluate
+	cd backend && python -m app.eval_audit && python -m app.evaluate
 
 test:
 	cd backend && python -m pytest
