@@ -1,9 +1,9 @@
 services:
   postgres:
-    image: pgvector/pgvector:0.8.1-pg17
+    image: pgvector/pgvector:1.0.0-pg18
     container_name: cavt-db
     environment:
-      POSTGRES_DB: cavt
+      POSTGRES_DB: cavt_test
       POSTGRES_USER: cavt
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cavt-local-only}
     ports:
@@ -23,7 +23,7 @@ services:
         condition: service_healthy
     environment:
       DEMO_MODE: "false"
-      DATABASE_URL: postgresql://cavt:${POSTGRES_PASSWORD:-cavt-local-only}@postgres:5432/cavt?sslmode=disable
+      DATABASE_URL: postgresql://cavt:${POSTGRES_PASSWORD:-cavt-local-only}@postgres:5432/cavt_test?sslmode=disable
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-before-running}
       ANSWER_MODE: ${ANSWER_MODE:-extractive}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}

@@ -7,27 +7,26 @@ Minimal FastAPI foundation for local development. Requires Python 3.12 or newer.
 Run these commands from the repository root:
 
 ```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-cp .env.example .env
+python3 -m venv backend/.venv
+backend/.venv/bin/python -m pip install -r backend/requirements.lock.txt
+cp backend/.env.example backend/.env
 ```
 
-If your configured package index is missing dependencies, install from PyPI instead:
+The lock file pins the complete backend environment. If your configured package
+index is missing dependencies, install the same lock from PyPI instead:
 
 ```bash
-python -m pip install --index-url https://pypi.org/simple -r requirements.txt
+backend/.venv/bin/python -m pip install --index-url https://pypi.org/simple \
+  -r backend/requirements.lock.txt
 ```
 
 ## Database configuration
 
-Copy `.env.example` to `.env` if you have not already, then replace the
-`DATABASE_URL` placeholder with the Neon connection string from the Neon Console.
-Keep `backend/.env` private and do not commit or share its contents. Pydantic
-Settings reads the URL as a secret value, and the SQLAlchemy engine requires
-`sslmode=require` and uses the `psycopg` driver.
+Copy `.env.example` to `.env` if you have not already, then configure
+`DATABASE_URL` for local PostgreSQL. For the default local Compose password,
+use `postgresql://cavt:cavt-local-only@127.0.0.1:5433/cavt_test?sslmode=disable`.
+Keep `backend/.env` private and do not commit or share its contents. Local
+connections disable SSL; non-local PostgreSQL connections require SSL.
 
 Set `CORS_ALLOWED_ORIGINS` in `.env` to a JSON array containing the exact frontend
 origins that should be allowed, for example:
@@ -41,7 +40,7 @@ The default empty list allows no cross-origin browser origins.
 To verify connectivity from `backend/` without displaying connection details:
 
 ```bash
-python - <<'PY'
+backend/.venv/bin/python - <<'PY'
 import sys
 
 from sqlalchemy import text
@@ -77,13 +76,13 @@ PostgreSQL database: demo mode rejects non-SQLite URLs. From `backend/`:
    account passwords:
 
    ```bash
-   python -m app.demo
+   .venv/bin/python -m app.demo
    ```
 
 4. Start the server on its default loopback address:
 
    ```bash
-   python -m uvicorn app.main:app --reload
+   .venv/bin/python -m uvicorn app.main:app --reload
    ```
 
 5. Open <http://127.0.0.1:8000/> and sign in as `demo-staff` or
@@ -197,9 +196,9 @@ The current MVP architecture is best kept local until an institutional
 authorization and privacy review is complete. `intfloat/multilingual-e5-small`
 has 384-dimensional embeddings and documents 100 supported languages; its model
 card requires `query:`/`passage:` prefixes for retrieval. The current backend
-already expects 384-dimensional vectors, so this is a compatible candidate for
-a later local semantic adapter, but this repository's current local demo uses
-lexical matching and does not claim that E5 is installed or running.
+already expects 384-dimensional vectors. The PostgreSQL evaluation path uses
+the locally cached ONNX model with query/passage prefixes and offline mode;
+the browser demo remains a separate lexical-only path.
 
 Gemini's current terms distinguish unpaid and paid services: unpaid prompts may
 be used to improve Google's products and reviewed by humans, while the paid
@@ -263,21 +262,21 @@ revision creates the pgvector extension if needed and defines the schema.
 From `backend/`, review migrations and apply them to the configured database with:
 
 ```bash
-python -m alembic upgrade head
+.venv/bin/python -m alembic upgrade head
 ```
 
 Create future revisions with:
 
 ```bash
-python -m alembic revision --autogenerate -m "describe schema change"
+.venv/bin/python -m alembic revision --autogenerate -m "describe schema change"
 ```
 
 ## Run
 
-From `backend/`, with the virtual environment activated:
+From the repository root:
 
 ```bash
-python -m uvicorn app.main:app --reload
+backend/.venv/bin/python -m uvicorn app.main:app --reload
 ```
 
 The demo frontend is available at <http://127.0.0.1:8000/>.
@@ -286,19 +285,21 @@ database, embedding, retrieval, and answer-provider readiness.
 
 ## Synthetic corpus and evaluation
 
-Generate the 120-record synthetic corpus and 60-question evaluation manifest:
+Generate the 120-record synthetic corpus:
 
 ```bash
 make synthetic
-# or
-cd backend
-python -m app.synthetic_corpus
-python -m app.evaluate
 ```
 
-The evaluation fixture contains 45 tuning questions and 15 held-out questions.
-Run only against an authorized test database; it reports fixture readiness and
-declares targets rather than inventing measured recall or latency.
+The checked-in evaluation fixture has 45 tuning questions and 15 held-out
+questions. `make eval-audit` checks the programmatically built fixture without
+rewriting saved expected answers. For live evaluation, point `backend/.env` at
+an isolated PostgreSQL database whose name
+ends in `_test`, start the database, then run `make eval` from the repository
+root. This migrates the schema, seeds synthetic records, starts the API on
+loopback, and reports live PostgreSQL/E5 results. Gemini stays disabled and
+model loading is offline. Use `make eval-audit` for fixture validation only;
+that command does not measure retrieval quality.
 
 ## Docker and PostgreSQL
 
@@ -313,8 +314,8 @@ before Uvicorn. Docker is for isolated local/test use, not production deployment
 
 ## Test
 
-From `backend/`, with the virtual environment activated:
+From the repository root:
 
 ```bash
-python -m pytest
+make test
 ```
