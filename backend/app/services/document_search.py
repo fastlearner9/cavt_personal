@@ -12,6 +12,8 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.ai.search import AIQueryEmbeddingAdapter
 from app.auth import document_access_condition
 from app.models import Chunk, Document
+from app.text_normalization import normalize_arabic
+from app.config import settings
 
 
 SEARCH_EMBEDDING_DIMENSION = 384
@@ -88,7 +90,18 @@ class DocumentSearchService:
             query=normalized_query,
             retrieval_limit=keyword_retrieval_limit,
         )
-        return self._fuse_rankings(vector_rows, keyword_rows)[offset : offset + limit]
+        fused = self._fuse_rankings(vector_rows, keyword_rows)
+        dialect = self._session.bind.dialect.name if self._session.bind else ""
+        if (
+            dialect == "postgresql"
+            and settings.database_url is not None
+            and settings.database_url.get_secret_value().startswith("postgres")
+            and fused
+            and fused[0].relevance_score
+            < settings.abstention_min_rrf_score
+        ):
+            fused = []
+        return fused[offset : offset + limit]
 
     @staticmethod
     def _validate_search_parameters(
@@ -169,13 +182,31 @@ class DocumentSearchService:
         query: str,
         retrieval_limit: int,
     ) -> list[Row]:
-        text_search_config = literal_column("'simple'")
-        document_vector = func.to_tsvector(
-            text_search_config,
-            Chunk.normalized_text,
-        )
-        query_vector = func.plainto_tsquery(text_search_config, query)
-        rank = func.ts_rank_cd(document_vector, query_vector)
+        dialect = self._session.bind.dialect.name if self._session.bind else ""
+        if dialect == "postgresql":
+            normalized_query = normalize_arabic(query).casefold()
+            searchable_text = func.coalesce(
+                Chunk.normalized_search_text,
+                Chunk.normalized_text,
+            )
+            configs = ("arabic", "english", "simple")
+            matches = []
+            ranks = []
+            for config_name in configs:
+                config = literal_column(f"'{config_name}'")
+                document_vector = func.to_tsvector(config, searchable_text)
+                query_vector = func.plainto_tsquery(config, normalized_query)
+                matches.append(document_vector.op("@@")(query_vector))
+                ranks.append(func.ts_rank_cd(document_vector, query_vector))
+            rank = ranks[0] + ranks[1] + ranks[2]
+        else:
+            normalized_query = query.casefold()
+            searchable_text = Chunk.normalized_text
+            text_search_config = literal_column("'simple'")
+            document_vector = func.to_tsvector(text_search_config, searchable_text)
+            query_vector = func.plainto_tsquery(text_search_config, normalized_query)
+            rank = func.ts_rank_cd(document_vector, query_vector)
+            matches = [document_vector.op("@@")(query_vector)]
         statement = (
             select(
                 Chunk.id.label("chunk_id"),
@@ -186,7 +217,7 @@ class DocumentSearchService:
             .join(Document, Document.id == Chunk.document_id)
             .where(
                 *self._eligible_chunk_filters(user_id),
-                document_vector.op("@@")(query_vector),
+                or_(*matches),
             )
             .order_by(rank.desc(), Chunk.id.asc())
             .limit(retrieval_limit)

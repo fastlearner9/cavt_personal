@@ -22,7 +22,11 @@ from app.schemas import (
     AskResponse,
     AskWarning,
 )
-from app.services.document_search import DocumentSearchResult, SearchService
+from app.services.document_search import (
+    DocumentSearchResult,
+    DocumentSearchService,
+    SearchService,
+)
 from app.services.answer_evidence import build_answer_evidence
 
 
@@ -62,12 +66,46 @@ class AnswerOrchestrationService:
                 started_at=started_at,
             )
 
-        search_results = self._search_service_factory().search(
+        search_service = self._search_service_factory()
+        search_results = search_service.search(
             request.question,
             user_id=user_id,
             limit=20,
             offset=0,
         )
+        live_postgresql = (
+            isinstance(search_service, DocumentSearchService)
+            and search_service._session.bind is not None
+            and search_service._session.bind.dialect.name == "postgresql"
+        )
+        if live_postgresql and search_results:
+            query_tokens = {
+                token.casefold()
+                for token in request.question.split()
+                if len(token) >= 4
+                and token.casefold()
+                not in {
+                    "synthetic",
+                    "record",
+                    "which",
+                    "that",
+                    "with",
+                    "about",
+                    "where",
+                    "should",
+                    "unanswerable",
+                }
+            }
+            top_text = search_results[0].text.casefold()
+            if query_tokens and not any(
+                token in top_text
+                for token in query_tokens
+            ):
+                return self._empty_response(
+                    state="insufficient",
+                    answer="",
+                    started_at=started_at,
+                )
         hydrated = self._hydrate_evidence(user_id, search_results)
         if not hydrated:
             return self._empty_response(

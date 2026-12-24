@@ -11,7 +11,7 @@ from app.config import settings
 from app.database import get_db
 from app.services.answer_orchestration import AnswerOrchestrationService
 from app.services.filing_workflow import FilingWorkflowService
-from app.services.document_search import SearchService
+from app.services.document_search import DocumentSearchService, SearchService
 from app.services.local_demo_search import LocalDemoSearchService
 
 

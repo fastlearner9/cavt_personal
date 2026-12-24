@@ -35,7 +35,9 @@ def get_engine() -> Engine:
         )
 
     if "sslmode" not in url.query:
-        url = url.set(query={**url.query, "sslmode": "require"})
+        host = url.host or ""
+        sslmode = "disable" if host in {"127.0.0.1", "localhost"} else "require"
+        url = url.set(query={**url.query, "sslmode": sslmode})
     return create_engine(url, pool_pre_ping=True, hide_parameters=True)
 
 

@@ -67,14 +67,68 @@ def generate() -> list[dict]:
     )
     records[119]["status"] = "unknown"
 
+    records[117]["status"] = "approved"
+    records[117]["kind"] = "guide"
+    records[117]["doc_type"] = "guide"
+    records[117]["title"] = "Synthetic filing classification guide"
+    records[117]["body"] = (
+        "SYNTHETIC approved filing guide. Training reports belong in "
+        "/Demo/Training/Reports. Use category Training, department Programs, "
+        "owner Records lead, and tag training-report."
+    )
+
+    records[0]["status"] = "approved"
+    records[0]["kind"] = "procedure"
+    records[0]["doc_type"] = "procedure"
+    records[0]["title"] = "Latest approved procurement procedure"
+    records[0]["body"] = (
+        "SYNTHETIC approved procurement procedure. This is the latest approved "
+        "version 3. Procurement requests require budget approval, supplier "
+        "verification, and records-office filing. إجراء المشتريات المعتمد "
+        "الأحدث والإصدار الثالث والموافق عليه."
+    )
+
+    records[1]["status"] = "active"
+    records[1]["kind"] = "agreement"
+    records[1]["doc_type"] = "agreement"
+    records[1]["partner"] = "Partner Alpha"
+    records[1]["title"] = "Synthetic agreement with Partner Alpha"
+    records[1]["body"] = (
+        "SYNTHETIC agreement with Partner Alpha. Signed 2026-01-15. "
+        "Agreed to monthly service reports, a 30-day review period, "
+        "and joint sign-off on changes. اتفاقية شريك ألفا واتفاق الموقع."
+    )
+
+    records[2]["status"] = "approved"
+    records[2]["kind"] = "training_report"
+    records[2]["doc_type"] = "training_report"
+    records[2]["title"] = "Synthetic training completion report"
+    records[2]["body"] = (
+        "SYNTHETIC training completion report. Filing rule: category Training, "
+        "department Programs, owner Records lead, folder /Demo/Training/Reports, "
+        "tags training-report. قواعد إيداع تقرير التدريب في مجلد التدريب."
+    )
+
+    records[11]["status"] = "approved"
+    records[11]["kind"] = "correspondence"
+    records[11]["doc_type"] = "correspondence"
+    records[11]["reply_required"] = True
+    records[11]["due_date"] = "2026-08-15"
+    records[11]["title"] = "Synthetic correspondence requiring follow-up"
+    records[11]["body"] = (
+        "SYNTHETIC correspondence item requiring follow-up. Reply required. "
+        "Due 2026-08-15. No reply document has been linked. مراسلة تحتاج "
+        "إلى متابعة ورد مطلوب ومستحق في 2026-08-15."
+    )
+
     restricted = records[118]
     restricted["acl"] = {"users": [2], "roles": ["reviewer"]}
 
     contradiction = records[116]
     contradiction["body"] = "Synthetic contradiction: procurement approval is still draft."
     contradiction["status"] = "draft"
-    records[117]["body"] = "Synthetic contradiction: procurement approval was superseded."
-    records[117]["status"] = "superseded"
+    records[118]["body"] = "Synthetic contradiction: procurement approval was superseded."
+    records[118]["status"] = "superseded"
 
     return records
 

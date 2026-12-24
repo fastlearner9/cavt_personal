@@ -284,6 +284,7 @@ class DocumentIngestionPersistenceService:
                     chunk_index=chunk_index,
                     original_text=chunk.original_text,
                     normalized_text=chunk.normalized_text,
+                    normalized_search_text=chunk.normalized_text,
                     embedding=None,
                     embedding_384=list(chunk.embedding),
                     embedding_model=chunk.embedding_model,

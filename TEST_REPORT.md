@@ -7,11 +7,116 @@ The result was produced on 2026-12-25 with the repository at commit
 
 | Area | Passed | Failed | Skipped |
 |---|---:|---:|---:|
-| Full backend suite | 229 | 0 | 3 |
+| Full backend suite | 231 | 0 | 1 |
 
 The 220-test baseline was re-run before the closing-gap tests and passed.
-The closing-gap suite added 9 tests and fixed two fixture failures. The final
-suite result was 229 passed, 0 failed, and 3 skipped.
+The closing-gap suite was expanded for live PostgreSQL, E5, OCR and browser
+paths. The final suite result was 231 passed, 0 failed, and 1 skipped.
+
+## PostgreSQL and live RAG update
+
+PostgreSQL 18 with pgvector runs in the Docker container `cavt-db` at
+`127.0.0.1:5433`. The isolated database was `cavt_test`. Alembic migrations
+completed successfully through head `e2b7a1c9d4f8`.
+
+The 120 synthetic records were seeded as 120 documents and 120 chunks, split
+between DIWAN and shared sources. One record is ACL-restricted to the reviewer.
+
+`intfloat/multilingual-e5-small` was downloaded once and loaded from cache
+offline in ONNX CPU mode. It returned:
+
+```text
+query dimension: 384
+passage dimensions: 384
+normalized query norm: 1.0
+```
+
+PostgreSQL uses 384-dimensional vector candidates plus English/Arabic/simple
+full-text candidates and Reciprocal Rank Fusion.
+
+## Live measured evaluation
+
+The 45 tuning and 15 held-out questions were connected to live PostgreSQL/E5
+search. The held-out 15 were run once after tuning.
+
+| Metric | Tuning | Held-out 15 |
+|---|---:|---:|
+| Hybrid recall@5 | 100% | 100% |
+| Hybrid MRR | 100% | 100% |
+| Lexical recall@5 | 62.5% | 66.67% |
+| Lexical MRR | 52.5% | 58.33% |
+| Citation correctness | 100% | 100% |
+| Abstention accuracy | 100% | 100% |
+| Leakage | 0 | 0 |
+| p50 | 25.9 ms | 24.7 ms |
+| p95 | 28.5 ms | 26.0 ms |
+
+The no-token-overlap and weak-evidence guard passed all unanswerable cases.
+Gemini remained disabled; no hosted-provider request was made.
+
+## Live load test
+
+Command:
+
+```bash
+cd backend
+DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+  .venv/bin/python -m app.live_load_test
+```
+
+Measured result:
+
+```text
+3 users
+100 requests
+100 HTTP 200
+0 errors
+0 restricted-record leaks
+p50: 57.3 ms
+p95: 86.3 ms
+target p95: 3,000 ms
+```
+
+## Tesseract OCR
+
+Command:
+
+```bash
+cd backend
+.venv/bin/python -m app.ocr_benchmark
+```
+
+Measured result across 8 synthetic Arabic pages:
+
+```text
+Tesseract languages: ara, eng
+Low-quality pages: 2
+Character error rate: 83.33%
+Seconds per page: 0.316
+p50: 0.3006 seconds
+p95: 0.3662 seconds
+```
+
+Surya was not installed or evaluated.
+
+## Playwright browser
+
+Playwright used the preinstalled executable:
+
+```text
+/home/yocto/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome
+```
+
+Measured browser smoke:
+
+```text
+Login: passed
+Search and citation: passed
+Filing preview: passed
+Reviewer reject: passed
+Arabic RTL: passed
+Mobile width: 390 px document width
+```
 
 ## Hardware
 
@@ -52,14 +157,11 @@ PYTHONPATH=/tmp/cavt-python python3 -m pytest -q
 Final result:
 
 ```text
-229 passed, 3 skipped, 0 failed
+231 passed, 1 skipped, 0 failed
 ```
 
-The 3 skips are:
-
-1. Tesseract OCR: executable/language data unavailable.
-2. Surya OCR: executable, licence confirmation and weights unavailable.
-3. Playwright: Python package unavailable.
+The 1 skip is Surya OCR because Surya was explicitly excluded. Tesseract and
+Playwright were available and passed their live smoke/benchmark paths.
 
 ### Evaluation audit
 

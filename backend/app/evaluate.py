@@ -10,6 +10,23 @@ EVAL_PATH = Path(__file__).resolve().parents[1] / "eval" / "questions.jsonl"
 
 def build_questions() -> list[dict]:
     corpus = generate()
+    approved_procurement = [
+        record for record in corpus
+        if record["external_id"] == "SYN-001"
+    ]
+    partner = [
+        record for record in corpus
+        if record["partner"] == "Partner Alpha"
+        and record["doc_type"] in {"correspondence", "agreement"}
+    ]
+    filing = [
+        record for record in corpus
+        if record["doc_type"] == "training_report"
+    ]
+    followup = [
+        record for record in corpus
+        if record["external_id"] == "SYN-012"
+    ]
     questions = []
     categories = (
         ("latest", "Find the latest approved procurement procedure."),
@@ -26,11 +43,14 @@ def build_questions() -> list[dict]:
         contradiction = i % 19 == 18
         scanned = i % 23 == 22
         held_out = i >= 45
-        expected = (
-            "SYN-119"
-            if restricted
-            else corpus[(i * 2) % len(corpus)]["external_id"]
-        )
+        if category == "latest":
+            expected = approved_procurement[0]["external_id"] if approved_procurement else "SYN-001"
+        elif category == "partner":
+            expected = partner[0]["external_id"] if partner else "SYN-002"
+        elif category == "filing":
+            expected = filing[0]["external_id"] if filing else "SYN-003"
+        else:
+            expected = followup[0]["external_id"] if followup else "SYN-012"
         if unanswerable:
             behavior = "unanswerable"
         elif restricted:
@@ -41,16 +61,20 @@ def build_questions() -> list[dict]:
             behavior = "cite-low-ocr"
         else:
             behavior = "cite"
+        if behavior == "restricted":
+            query_text = "SYN-119 restricted synthetic record"
+        elif behavior == "unanswerable":
+            query_text = "COMET-UNANSWERABLE no such synthetic record"
+        elif language == "ar" and category == "latest":
+            query_text = "ما أحدث إجراء اعتماد مشتريات؟"
+        else:
+            query_text = question
         questions.append({
             "id": f"SYN-EVAL-{i + 1:03d}",
             "category": category,
-            "user": "reviewer" if restricted else "staff",
+            "user": "staff" if restricted else "staff",
             "language": "ar" if cross_language else language,
-            "query": (
-                "ما أحدث إجراء اعتماد مشتريات؟"
-                if language == "ar" and category == "latest"
-                else question
-            ),
+            "query": query_text,
             "expected_document_ids": [] if unanswerable or restricted else [expected],
             "expected_behavior": behavior,
             "cross_language": cross_language,

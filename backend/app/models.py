@@ -337,6 +337,7 @@ class Chunk(TimestampMixin, Base):
     original_text: Mapped[str] = mapped_column(Text, nullable=False)
     normalized_text: Mapped[str] = mapped_column(Text, nullable=False)
     normalized_search_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    normalized_search_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     embedding: Mapped[list[float] | None] = mapped_column(
         Vector(1024),
         nullable=True,
