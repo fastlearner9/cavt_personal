@@ -1,0 +1,604 @@
+from collections.abc import Iterator
+from datetime import date
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.ai.answer import AnswerEvidence, AnswerGenerationResult
+from app.api.dependencies import (
+    get_answer_generation_adapter,
+    get_document_search_service_factory,
+)
+from app.api.routes.ask import router as ask_router
+from app.auth import create_access_token
+from app.config import settings
+from app.database import get_db
+from app.models import (
+    Chunk,
+    Document,
+    DocumentACL,
+    DocumentPage,
+    DocumentRoleACL,
+    Role,
+    User,
+    user_roles,
+)
+from app.services.document_search import DocumentSearchResult
+
+
+class StubDocumentSearchService:
+    def __init__(self) -> None:
+        self.results: list[DocumentSearchResult] = []
+        self.calls: list[dict[str, Any]] = []
+
+    def search(
+        self,
+        query: str,
+        *,
+        user_id: int,
+        limit: int,
+        offset: int,
+    ) -> list[DocumentSearchResult]:
+        self.calls.append(
+            {
+                "query": query,
+                "user_id": user_id,
+                "limit": limit,
+                "offset": offset,
+            }
+        )
+        return self.results
+
+
+class RecordingAnswerAdapter:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.result: Any = None
+        self.mutate_metadata = False
+
+    def compose(
+        self,
+        task: str,
+        question: str,
+        locale: str,
+        evidence: list[AnswerEvidence],
+    ) -> Any:
+        self.calls.append(
+            {
+                "task": task,
+                "question": question,
+                "locale": locale,
+                "evidence": evidence,
+            }
+        )
+        if self.mutate_metadata and evidence[0].metadata is not None:
+            evidence[0].metadata.title = "AI-supplied title"
+            evidence[0].metadata.reference = "AI-SUPPLIED"
+        if self.result is not None:
+            return self.result
+        return AnswerGenerationResult(
+            answer=evidence[0].quote,
+            state="answered",
+            claims=[
+                {
+                    "text": evidence[0].quote,
+                    "chunk_ids": [evidence[0].chunk_id],
+                }
+            ],
+            warnings=[],
+        )
+
+
+@pytest.fixture
+def ask_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[
+    tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ]
+]:
+    monkeypatch.setattr(
+        settings,
+        "jwt_secret_key",
+        SecretStr("isolated-ask-api-test-signing-key"),
+    )
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Role.__table__.create(engine)
+    User.__table__.create(engine)
+    user_roles.create(engine)
+    Document.__table__.create(engine)
+    DocumentACL.__table__.create(engine)
+    DocumentRoleACL.__table__.create(engine)
+    DocumentPage.__table__.create(engine)
+    Chunk.__table__.create(engine)
+    factory = sessionmaker(bind=engine)
+    search_service = StubDocumentSearchService()
+    answer_adapter = RecordingAnswerAdapter()
+
+    def override_get_db() -> Iterator[Session]:
+        with factory() as session:
+            yield session
+
+    app = FastAPI()
+    app.include_router(ask_router, prefix="/api")
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_document_search_service_factory] = (
+        lambda: lambda: search_service
+    )
+    app.dependency_overrides[get_answer_generation_adapter] = (
+        lambda: answer_adapter
+    )
+    try:
+        with TestClient(app) as client:
+            yield client, factory, search_service, answer_adapter
+    finally:
+        engine.dispose()
+
+
+def _create_user(factory: sessionmaker[Session], username: str) -> int:
+    with factory.begin() as session:
+        user = User(username=username, password_hash="unused-test-hash")
+        session.add(user)
+        session.flush()
+        return user.id
+
+
+def _create_document(
+    factory: sessionmaker[Session],
+    *,
+    owner_id: int,
+    source_record_id: str,
+    title: str,
+    quote: str,
+    grant_user_id: int | None,
+) -> DocumentSearchResult:
+    with factory.begin() as session:
+        document = Document(
+            source="shared",
+            source_record_id=source_record_id,
+            reference=f"REF-{source_record_id}",
+            family="procurement",
+            language="en",
+            status="approved",
+            date=date(2026, 6, 12),
+            kind="procedure",
+            title=title,
+            document_type="procedure",
+            owner_id=owner_id,
+            version="1",
+            ingestion_status="success",
+        )
+        session.add(document)
+        session.flush()
+        chunk = Chunk(
+            document_id=document.id,
+            page_number=2,
+            chunk_index=0,
+            original_text=quote,
+            normalized_text=quote.casefold(),
+            embedding_384=[1.0] + [0.0] * 383,
+            weak_ocr=False,
+        )
+        session.add(chunk)
+        session.add(
+            DocumentPage(
+                document_id=document.id,
+                page_number=2,
+                original_text=quote,
+                weak_ocr=False,
+            )
+        )
+        if grant_user_id is not None:
+            session.add(
+                DocumentACL(
+                    user_id=grant_user_id,
+                    document_id=document.id,
+                    permission="read",
+                )
+            )
+        session.flush()
+        return DocumentSearchResult(
+            chunk_id=chunk.id,
+            document_id=document.id,
+            page_number=chunk.page_number,
+            text=quote,
+            relevance_score=1 / 61,
+        )
+
+
+def _headers(user_id: int) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(user_id)}"}
+
+
+def _payload(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "task": "search",
+        "question": "Which procedure is approved?",
+        "locale": "en",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_ask_returns_answer_with_backend_verified_citations(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-reader")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P2",
+        title="Backend verified title",
+        quote="Version 2 is approved.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body == {
+        "state": "answered",
+        "answer": "Version 2 is approved.",
+        "elapsed_ms": body["elapsed_ms"],
+        "citations": [
+            {
+                "id": "c1",
+                "document_id": "P2",
+                "reference": "REF-P2",
+                "page": 2,
+                "title": "Backend verified title",
+                "source": "shared",
+                "status": "approved",
+                "quote": "Version 2 is approved.",
+            }
+        ],
+        "warnings": [],
+        "items": [
+            {
+                "date": None,
+                "status": None,
+                "text": "Version 2 is approved.",
+                "citation_ids": ["c1"],
+            }
+        ],
+        "preview": None,
+    }
+    assert body["elapsed_ms"] >= 0
+    adapter_evidence = answer_adapter.calls[0]["evidence"][0]
+    assert adapter_evidence.chunk_id == result.chunk_id
+    assert adapter_evidence.document_id == "P2"
+    assert adapter_evidence.page == 2
+    assert adapter_evidence.quote == "Version 2 is approved."
+    assert adapter_evidence.weak_ocr is False
+    assert adapter_evidence.date == date(2026, 6, 12)
+    assert adapter_evidence.status == "approved"
+    assert adapter_evidence.metadata.title == "Backend verified title"
+
+
+def test_ask_requires_authentication(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, _, _, _ = ask_api
+
+    response = client.post("/api/ask", json=_payload())
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+@pytest.mark.parametrize("locale", ["ar", "en"])
+@pytest.mark.parametrize("task", ["search", "agreements", "followups"])
+def test_ask_passes_arabic_and_english_locales_to_adapter(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+    locale: str,
+    task: str,
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, f"locale-{locale}")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id=f"P-{locale}",
+        title="Procedure",
+        quote="Quote",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(locale=locale, task=task),
+    )
+
+    assert response.status_code == 200
+    assert answer_adapter.calls[0]["locale"] == locale
+    assert answer_adapter.calls[0]["task"] == task
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("task", "unsupported"), ("locale", "fr")],
+)
+def test_ask_rejects_unsupported_task_and_locale(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+    field: str,
+    value: str,
+) -> None:
+    client, factory, _, _ = ask_api
+    user_id = _create_user(factory, f"invalid-{field}")
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(**{field: value}),
+    )
+
+    assert response.status_code == 422
+
+
+def test_ask_returns_insufficient_without_calling_adapter_for_empty_search(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "empty-ask")
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "insufficient"
+    assert response.json()["answer"] == ""
+    assert response.json()["citations"] == []
+    assert response.json()["items"] == []
+    assert response.json()["preview"] is None
+    assert search_service.calls[0]["user_id"] == user_id
+    assert answer_adapter.calls == []
+
+
+def test_unauthorized_search_results_never_reach_answer_adapter(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-unauthorized-reader")
+    owner_id = _create_user(factory, "ask-document-owner")
+    restricted = _create_document(
+        factory,
+        owner_id=owner_id,
+        source_record_id="SECRET",
+        title="Restricted title",
+        quote="Restricted secret text.",
+        grant_user_id=owner_id,
+    )
+    search_service.results = [restricted]
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "insufficient"
+    assert response.json()["citations"] == []
+    assert answer_adapter.calls == []
+    assert "Restricted secret text" not in response.text
+    assert search_service.calls[0]["user_id"] == user_id
+
+
+def test_ask_maps_multiple_chunk_ids_to_response_local_citations(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-multiple-citations")
+    first = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P1",
+        title="First",
+        quote="First quote.",
+        grant_user_id=user_id,
+    )
+    second = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P2",
+        title="Second",
+        quote="Second quote.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [first, second]
+    answer_adapter.result = {
+        "answer": "Combined answer.",
+        "state": "answered",
+        "claims": [
+            {
+                "text": "Combined claim.",
+                "chunk_ids": [second.chunk_id, first.chunk_id],
+            }
+        ],
+        "warnings": [
+            {
+                "code": "conflict",
+                "chunk_ids": [second.chunk_id],
+                "message": "Review both passages.",
+            }
+        ],
+    }
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [citation["id"] for citation in body["citations"]] == ["c1", "c2"]
+    assert body["items"][0]["citation_ids"] == ["c2", "c1"]
+    assert body["warnings"][0]["citation_ids"] == ["c2"]
+
+
+def test_ai_supplied_metadata_cannot_override_backend_citations(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-metadata")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P3",
+        title="Database title",
+        quote="Verified quotation.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+    answer_adapter.mutate_metadata = True
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 200
+    citation = response.json()["citations"][0]
+    assert citation["title"] == "Database title"
+    assert citation["reference"] == "REF-P3"
+    assert citation["quote"] == "Verified quotation."
+
+
+def test_ask_rejects_ai_references_outside_retrieved_evidence(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-bad-citation")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P4",
+        title="Procedure",
+        quote="Allowed quote.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+    answer_adapter.result = {
+        "answer": "Unsupported claim.",
+        "state": "answered",
+        "claims": [{"text": "Unsupported claim.", "chunk_ids": [99999]}],
+        "warnings": [],
+    }
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "The answer generator returned an invalid result."
+    }
+
+
+def test_ask_rejects_malformed_ai_output(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-malformed-output")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P5",
+        title="Procedure",
+        quote="Allowed quote.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+    answer_adapter.result = {
+        "answer": "Unsupported state.",
+        "state": "unknown",
+        "claims": [],
+        "warnings": [],
+    }
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 502

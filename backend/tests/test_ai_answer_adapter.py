@@ -1,0 +1,145 @@
+from datetime import date
+
+import pytest
+from pydantic import ValidationError
+
+from app.ai import AnswerGenerationAdapter, MockAnswerGenerationAdapter
+from app.ai.answer import (
+    AnswerEvidence,
+    AnswerGenerationResult,
+)
+
+
+def _evidence(
+    chunk_id: int,
+    *,
+    quote: str = "Version 2 is approved.",
+    weak_ocr: bool = False,
+) -> AnswerEvidence:
+    return AnswerEvidence(
+        chunk_id=chunk_id,
+        document_id="P2",
+        page=2,
+        quote=quote,
+        weak_ocr=weak_ocr,
+        date=date(2026, 6, 12),
+        status="approved",
+        metadata={"source": "shared", "reference": "PR-02"},
+    )
+
+
+def test_mock_answer_adapter_implements_the_interface() -> None:
+    assert isinstance(MockAnswerGenerationAdapter(), AnswerGenerationAdapter)
+
+
+def test_mock_returns_a_deterministic_grounded_result() -> None:
+    adapter = MockAnswerGenerationAdapter()
+    evidence = [
+        _evidence(14, quote="Version 2 is approved."),
+        _evidence(29, quote="A separate permitted passage."),
+    ]
+
+    result = adapter.compose(
+        task="search",
+        question="Which procedure is approved?",
+        locale="en",
+        evidence=evidence,
+    )
+
+    assert result == adapter.compose(
+        task="search",
+        question="Which procedure is approved?",
+        locale="en",
+        evidence=evidence,
+    )
+    assert result.answer == evidence[0].quote
+    assert result.state == "answered"
+    assert [claim.chunk_ids for claim in result.claims] == [[14]]
+    supplied_ids = {item.chunk_id for item in evidence}
+    assert all(
+        chunk_id in supplied_ids
+        for claim in result.claims
+        for chunk_id in claim.chunk_ids
+    )
+    assert result.warnings == []
+
+
+def test_mock_returns_insufficient_for_empty_evidence() -> None:
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="What was approved?",
+        locale="en",
+        evidence=[],
+    )
+
+    assert result.answer == ""
+    assert result.state == "insufficient"
+    assert result.claims == []
+
+
+def test_mock_warns_when_selected_evidence_has_weak_ocr() -> None:
+    result = MockAnswerGenerationAdapter().compose(
+        task="agreements",
+        question="What does the scan say?",
+        locale="ar",
+        evidence=[_evidence(6, weak_ocr=True)],
+    )
+
+    assert result.warnings[0].code == "weak_ocr"
+    assert result.warnings[0].chunk_ids == [6]
+
+
+@pytest.mark.parametrize(
+    "state",
+    ["answered", "insufficient", "conflict", "review"],
+)
+def test_answer_result_accepts_contract_states(state: str) -> None:
+    result = AnswerGenerationResult.model_validate(
+        {
+            "answer": "Result",
+            "state": state,
+            "claims": [],
+            "warnings": [],
+        }
+    )
+
+    assert result.state == state
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "answer": "Result",
+            "state": "unknown",
+            "claims": [],
+            "warnings": [],
+        },
+        {
+            "answer": "Result",
+            "state": "answered",
+            "claims": [{"text": "Claim without evidence IDs"}],
+            "warnings": [],
+        },
+        {
+            "answer": "Result",
+            "state": "answered",
+            "claims": [],
+            "warnings": [],
+            "uncontracted": True,
+        },
+    ],
+)
+def test_answer_result_rejects_malformed_output(payload: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        AnswerGenerationResult.model_validate(payload)
+
+
+def test_evidence_rejects_unpermitted_metadata() -> None:
+    with pytest.raises(ValidationError):
+        AnswerEvidence.model_validate(
+            {
+                **_evidence(14).model_dump(),
+                "metadata": {"role_acl": ["reviewer"]},
+            }
+        )
