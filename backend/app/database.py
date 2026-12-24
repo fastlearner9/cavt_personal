@@ -19,12 +19,23 @@ def get_engine() -> Engine:
     except ArgumentError:
         raise ValueError("DATABASE_URL is invalid.") from None
 
+    if settings.demo_mode and url.drivername not in {"sqlite", "sqlite+pysqlite"}:
+        raise ValueError("Demo mode requires a local SQLite DATABASE_URL.")
     if url.drivername in {"postgres", "postgresql"}:
         url = url.set(drivername="postgresql+psycopg")
+    elif url.drivername in {"sqlite", "sqlite+pysqlite"} and settings.demo_mode:
+        return create_engine(
+            url,
+            connect_args={"check_same_thread": False},
+            hide_parameters=True,
+        )
     elif url.drivername != "postgresql+psycopg":
-        raise ValueError("DATABASE_URL must use PostgreSQL.")
+        raise ValueError(
+            "DATABASE_URL must use PostgreSQL; SQLite is only available in demo mode."
+        )
 
-    url = url.set(query={**url.query, "sslmode": "require"})
+    if "sslmode" not in url.query:
+        url = url.set(query={**url.query, "sslmode": "require"})
     return create_engine(url, pool_pre_ping=True, hide_parameters=True)
 
 

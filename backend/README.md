@@ -63,6 +63,50 @@ The database engine is created only when `get_engine()` is called. The app can
 start and serve its health endpoint without `DATABASE_URL`; no tables or
 migrations are created by this setup.
 
+## Local synthetic demo
+
+The browser demo can run without Neon or Gemini using a disposable local SQLite
+database and clearly synthetic records. Do not set `DEMO_MODE=true` against a
+PostgreSQL database: demo mode rejects non-SQLite URLs. From `backend/`:
+
+1. Install the requirements and set a private random `JWT_SECRET_KEY` in
+   `backend/.env`.
+2. Set `DEMO_MODE=true` and `DATABASE_URL=sqlite:///./cavt_demo.db` in that
+   private `.env` file.
+3. Initialize the empty local database and capture its randomly generated
+   account passwords:
+
+   ```bash
+   python -m app.demo
+   ```
+
+4. Start the server on its default loopback address:
+
+   ```bash
+   python -m uvicorn app.main:app --reload
+   ```
+
+5. Open <http://127.0.0.1:8000/> and sign in as `demo-staff` or
+   `demo-reviewer` using the one-time passwords printed by the initializer.
+
+The initializer refuses to seed an existing demo database with users. Remove
+only `backend/cavt_demo.db` if you intentionally want to reset the local demo;
+the database is ignored by Git. It creates five shared synthetic records and
+one reviewer-only synthetic record. The demo search is a small Unicode lexical
+matcher that enforces the existing document ACL in its database query. It is
+not the production vector/semantic search implementation and does not perform
+Arabic stemming or cross-language retrieval. The answer adapter returns an
+extractive passage; agreement and follow-up tasks are retrieval prompts, not
+timeline or workflow analysis. The demo filing adapter reads literal
+category/department/path/tag fields from authorized guide evidence; it is a
+deterministic mock, not a language model. Filing suggestions use the existing
+persisted preview and reviewer workflow; confirmation remains simulated.
+
+The UI is served by FastAPI from the same origin. It stores the bearer token in
+tab-scoped `sessionStorage` and clears it on sign out. Never expose the local
+demo server to an untrusted network, and use only the generated synthetic
+records.
+
 ## Local document fixtures
 
 The local fixture resolver supports the logical sources `diwan` and `shared`;
@@ -126,6 +170,9 @@ Keyword matching uses PostgreSQL's built-in `simple` text-search configuration
 over `chunks.normalized_text`. It does not provide English or Arabic stemming;
 token recognition depends on the database's text-search parser.
 `POST /api/search` returns authorized ranked results to authenticated callers.
+When `DEMO_MODE=true`, this route uses the local Unicode lexical matcher instead
+of the production embedding adapter. The local matcher is for synthetic demo
+data only and is not a semantic search substitute.
 
 ## AI answer adapter
 
@@ -137,12 +184,46 @@ for empty evidence, and never calls an AI model. Evidence metadata is limited
 to known handoff record fields; callers remain responsible for supplying only
 permitted metadata and authorized evidence.
 
-`POST /api/ask` authenticates the caller, uses the hybrid search service, then
+`POST /api/ask` authenticates the caller, uses the configured search service, then
 rechecks read access while hydrating evidence for the answer adapter. Citations
 are assembled from backend records and claim references are mapped to response
-IDs such as `c1`. Filing requests use the filing-preview workflow described
-below. The query-embedding adapter remains an explicit dependency and is
+IDs such as `c1`. Filing requests use the filing-preview workflow described below. Outside demo
+mode, the query-embedding adapter remains an explicit dependency and is
 unavailable until configured.
+
+## Model/provider recommendation
+
+The current MVP architecture is best kept local until an institutional
+authorization and privacy review is complete. `intfloat/multilingual-e5-small`
+has 384-dimensional embeddings and documents 100 supported languages; its model
+card requires `query:`/`passage:` prefixes for retrieval. The current backend
+already expects 384-dimensional vectors, so this is a compatible candidate for
+a later local semantic adapter, but this repository's current local demo uses
+lexical matching and does not claim that E5 is installed or running.
+
+Gemini's current terms distinguish unpaid and paid services: unpaid prompts may
+be used to improve Google's products and reviewed by humans, while the paid
+service states submitted content is not used for product improvement. Do not
+send confidential, personal, or institutional records to an unpaid service.
+Never put an API key in browser code or source control. The Gemini key pasted
+into the project conversation should be revoked and replaced. Official sources:
+
+- [Multilingual E5 small model card](https://huggingface.co/intfloat/multilingual-e5-small)
+- [Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms)
+- [Gemini API key guidance](https://ai.google.dev/gemini-api/docs/api-key)
+- [Gemini API pricing and service tiers](https://ai.google.dev/gemini-api/docs/pricing)
+
+## Gemini answer provider
+
+The backend can use Gemini as an optional answer/suggestion provider. Set
+`ANSWER_MODE=gemini`, provide `GEMINI_API_KEY` in the private `backend/.env`,
+and optionally set `GEMINI_MODEL` (default `gemini-2.5-flash`). The key is
+never read by the frontend and is sent only to the Gemini API by the backend.
+
+When Gemini is unavailable or malformed, the backend raises a sanitized
+service error rather than accepting unsupported citations or AI-generated
+metadata. The existing backend citation hydration still validates every claim
+ID against authorized evidence before building the public response.
 
 ## Filing previews and human review
 
@@ -199,7 +280,36 @@ From `backend/`, with the virtual environment activated:
 python -m uvicorn app.main:app --reload
 ```
 
-The health endpoint is available at <http://127.0.0.1:8000/api/health>.
+The demo frontend is available at <http://127.0.0.1:8000/>.
+`/api/health` reports API process liveness. `/api/ready` separately reports
+database, embedding, retrieval, and answer-provider readiness.
+
+## Synthetic corpus and evaluation
+
+Generate the 120-record synthetic corpus and 60-question evaluation manifest:
+
+```bash
+make synthetic
+# or
+cd backend
+python -m app.synthetic_corpus
+python -m app.evaluate
+```
+
+The evaluation fixture contains 45 tuning questions and 15 held-out questions.
+Run only against an authorized test database; it reports fixture readiness and
+declares targets rather than inventing measured recall or latency.
+
+## Docker and PostgreSQL
+
+```bash
+docker compose up --build
+```
+
+This starts a loopback-only PostgreSQL/pgvector service and the FastAPI app.
+Set a private `JWT_SECRET_KEY`, and optionally `ANSWER_MODE=gemini` and
+`GEMINI_API_KEY` in the shell environment. The `app` container runs Alembic
+before Uvicorn. Docker is for isolated local/test use, not production deployment.
 
 ## Test
 

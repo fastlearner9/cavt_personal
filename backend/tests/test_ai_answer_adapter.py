@@ -7,6 +7,7 @@ from app.ai import AnswerGenerationAdapter, MockAnswerGenerationAdapter
 from app.ai.answer import (
     AnswerEvidence,
     AnswerGenerationResult,
+    FilingReport,
 )
 
 
@@ -87,6 +88,31 @@ def test_mock_warns_when_selected_evidence_has_weak_ocr() -> None:
 
     assert result.warnings[0].code == "weak_ocr"
     assert result.warnings[0].chunk_ids == [6]
+
+
+def test_mock_filing_suggestion_uses_fields_from_guide_evidence() -> None:
+    report = FilingReport(
+        document_id="R1",
+        title="Synthetic training report",
+        kind="report",
+        evidence=[_evidence(1)],
+    )
+    guide = _evidence(
+        42,
+        quote=(
+            "Reports belong in /Demo/Training/Reports. Use category Training, "
+            "department Programs, and tag training-report."
+        ),
+    )
+
+    result = MockAnswerGenerationAdapter().suggest(report, [guide])
+
+    assert result is not None
+    assert result.category == "Training"
+    assert result.department == "Programs"
+    assert result.folder == "/Demo/Training/Reports"
+    assert result.tags == ["training-report"]
+    assert result.guide_evidence_id == guide.chunk_id
 
 
 @pytest.mark.parametrize(

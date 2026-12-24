@@ -12,6 +12,7 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -179,6 +180,19 @@ class Document(UpdatedTimestampMixin, Base):
     closed_by: Mapped[str | None] = mapped_column(String(255))
     due_date: Mapped[date | None] = mapped_column(Date)
     partner: Mapped[str | None] = mapped_column(String(150))
+    reply_required: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    replied_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "documents.id",
+            ondelete="SET NULL",
+            name="fk_documents_replied_by_id_documents",
+        ),
+    )
     file_path: Mapped[str | None] = mapped_column(Text)
     content_hash: Mapped[str | None] = mapped_column(String(128))
     ingestion_status: Mapped[str | None] = mapped_column(String(20))
@@ -225,6 +239,10 @@ class DocumentPage(Base):
     page_number: Mapped[int] = mapped_column(Integer, primary_key=True)
     original_text: Mapped[str] = mapped_column(Text, nullable=False)
     weak_ocr: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    ocr_confidence: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
 
     document: Mapped[Document] = relationship(back_populates="pages")
 
@@ -318,12 +336,14 @@ class Chunk(TimestampMixin, Base):
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     original_text: Mapped[str] = mapped_column(Text, nullable=False)
     normalized_text: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized_search_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     embedding: Mapped[list[float] | None] = mapped_column(
         Vector(1024),
         nullable=True,
     )
     embedding_model: Mapped[str | None] = mapped_column(String, nullable=True)
     weak_ocr: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    locator: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     embedding_384: Mapped[list[float] | None] = mapped_column(
         Vector(384),
         nullable=True,

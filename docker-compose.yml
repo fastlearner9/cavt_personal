@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_DB: cavt
+      POSTGRES_USER: cavt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cavt-local-only}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - cavt-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cavt -d cavt"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DEMO_MODE: "false"
+      DATABASE_URL: postgresql://cavt:${POSTGRES_PASSWORD:-cavt-local-only}@postgres:5432/cavt?sslmode=disable
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-before-running}
+      ANSWER_MODE: ${ANSWER_MODE:-extractive}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  cavt-postgres:

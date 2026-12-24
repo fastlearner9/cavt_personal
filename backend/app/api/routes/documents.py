@@ -6,6 +6,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.ai.mock import MockAIIngestionAdapter
+from app.ai.local_ingestion import LocalFixtureIngestionAdapter
+from app.config import settings
 from app.auth import (
     document_access_condition,
     get_current_user,
@@ -53,8 +55,13 @@ def get_document_ingestion_service() -> DocumentIngestionService:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Document ingestion is temporarily unavailable.",
         ) from None
+    adapter = (
+        LocalFixtureIngestionAdapter()
+        if settings.ingestion_mode.casefold() == "local"
+        else MockAIIngestionAdapter()
+    )
     return DocumentIngestionService(
-        adapter=MockAIIngestionAdapter(),
+        adapter=adapter,
         persistence_service=persistence_service,
     )
 

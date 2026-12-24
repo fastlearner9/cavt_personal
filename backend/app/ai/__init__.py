@@ -8,6 +8,8 @@ from app.ai.answer import (
     FilingSuggestion,
 )
 from app.ai.answer_mock import MockAnswerGenerationAdapter
+from app.ai.answer_gemini import GeminiAnswerGenerationAdapter
+from app.ai.answer_fallback import FallbackAnswerGenerationAdapter
 from app.ai.ingestion import AIIngestionAdapter, AIIngestionError
 from app.ai.mock import MockAIIngestionAdapter
 
@@ -21,4 +23,6 @@ __all__ = [
     "FilingSuggestion",
     "MockAIIngestionAdapter",
     "MockAnswerGenerationAdapter",
+    "GeminiAnswerGenerationAdapter",
+    "FallbackAnswerGenerationAdapter",
 ]

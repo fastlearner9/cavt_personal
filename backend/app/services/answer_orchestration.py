@@ -22,7 +22,7 @@ from app.schemas import (
     AskResponse,
     AskWarning,
 )
-from app.services.document_search import DocumentSearchResult, DocumentSearchService
+from app.services.document_search import DocumentSearchResult, SearchService
 from app.services.answer_evidence import build_answer_evidence
 
 
@@ -41,7 +41,7 @@ class AnswerOrchestrationService:
     def __init__(
         self,
         session: Session,
-        search_service_factory: Callable[[], DocumentSearchService],
+        search_service_factory: Callable[[], SearchService],
         answer_adapter: AnswerGenerationAdapter,
     ) -> None:
         self._session = session

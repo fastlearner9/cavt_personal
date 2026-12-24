@@ -10,6 +10,12 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 class Settings(BaseSettings):
     app_name: str = "CAVT AI Documentation Officer API"
     cors_allowed_origins: list[str] = Field(default_factory=list)
+    demo_mode: bool = False
+    answer_mode: str = "extractive"
+    embedding_mode: str = "disabled"
+    ingestion_mode: str = "mock"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-2.5-flash"
     document_fixture_root: Path = BACKEND_DIR / "fixtures"
     database_url: SecretStr | None = None
     jwt_secret_key: SecretStr | None = None

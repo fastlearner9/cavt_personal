@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
+from typing import Protocol
 
 from sqlalchemy import func, literal_column, or_, select
 from sqlalchemy.engine import Row
@@ -33,6 +34,18 @@ class DocumentSearchResult:
     page_number: int
     text: str
     relevance_score: float
+
+
+class SearchService(Protocol):
+    def search(
+        self,
+        query: str,
+        *,
+        user_id: int,
+        limit: int = DEFAULT_SEARCH_LIMIT,
+        offset: int = 0,
+    ) -> list[DocumentSearchResult]:
+        ...
 
 
 class DocumentSearchService:

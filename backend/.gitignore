@@ -18,6 +18,8 @@ ENV/
 coverage.xml
 htmlcov/
 test-results/
+cavt_demo.db
+cavt_demo.db-*
 
 *.egg-info/
 build/
