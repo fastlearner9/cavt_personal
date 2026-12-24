@@ -11,6 +11,9 @@ forward.
 - Backend interpreter: Python 3.14.4 at `backend/.venv/bin/python`.
 - The installed package set exactly matched `backend/requirements.lock.txt`.
 - `pip check`: `No broken requirements found.`
+- A separate disposable virtualenv was installed from the lock and used to
+  reproduce `make test` and live `make eval` against a newly created empty
+  database; it was removed after verification.
 - PostgreSQL, queried over the configured database connection: 18.7.
 - pgvector extension: 1.0.0.
 - Test database: isolated, newly created `*_test` database; no existing database
@@ -18,16 +21,15 @@ forward.
 - Gemini was disabled, extractive answers were selected, and the E5 model was
   loaded with `HF_HUB_OFFLINE=1`.
 
-The existing `backend/.venv` was used; a fresh virtualenv installation has not
-yet been performed. Docker API access was denied, so the running container
-identity was not independently verified or restarted.
+Docker API access was denied, so the running container identity was not
+independently verified or restarted.
 
 ### Full test suite
 
 Command:
 
 ```bash
-make test
+make BACKEND_PYTHON=.venv-repro-check/bin/python test
 ```
 
 Result:
@@ -44,13 +46,13 @@ warnings were emitted.
 
 The isolated database was created empty, then `make eval` ran migrations,
 seeded synthetic records, and performed live evaluation through PostgreSQL and
-the offline E5 model. The database URL was supplied privately through the
-process environment and is intentionally omitted.
+the offline E5 model. The database URL was supplied privately through the process environment and is
+intentionally omitted.
 
 Command:
 
 ```bash
-make eval
+make BACKEND_PYTHON=.venv-repro-check/bin/python eval
 ```
 
 Migration and seed output:
@@ -73,13 +75,13 @@ Measured results:
 | Citation correctness | 100% | 100% |
 | Abstention accuracy | 100% | 100% |
 | Observed leakage | 0 | 0 |
-| p50 search latency | 25.2 ms | 25.2 ms |
-| p95 search latency | 28.1 ms | 25.9 ms |
+| p50 search latency | 66.8 ms | 65.9 ms |
+| p95 search latency | 70.0 ms | 68.0 ms |
 
 Live output:
 
 ```json
-{"seed": {"documents": 120, "chunks": 120, "restricted_documents": 1, "created_or_updated": 120}, "evaluation": {"mode": "live-postgresql-e5", "total": 60, "tuning": 45, "held_out": 15, "tuning_metrics": {"hybrid_recall_at_5": 1.0, "lexical_recall_at_5": 0.625, "hybrid_mrr": 1.0, "lexical_mrr": 0.525, "citation_correctness": 1.0, "abstention_accuracy": 1.0, "leakage": 0, "p50_seconds": 0.0252, "p95_seconds": 0.0281}, "held_out_metrics": {"hybrid_recall_at_5": 1.0, "lexical_recall_at_5": 0.6667, "hybrid_mrr": 1.0, "lexical_mrr": 0.5833, "citation_correctness": 1.0, "abstention_accuracy": 1.0, "leakage": 0, "p50_seconds": 0.0252, "p95_seconds": 0.0259}}}
+{"seed": {"documents": 120, "chunks": 120, "restricted_documents": 1, "created_or_updated": 120}, "evaluation": {"mode": "live-postgresql-e5", "total": 60, "tuning": 45, "held_out": 15, "tuning_metrics": {"hybrid_recall_at_5": 1.0, "lexical_recall_at_5": 0.625, "hybrid_mrr": 1.0, "lexical_mrr": 0.525, "citation_correctness": 1.0, "abstention_accuracy": 1.0, "leakage": 0, "p50_seconds": 0.0668, "p95_seconds": 0.07}, "held_out_metrics": {"hybrid_recall_at_5": 1.0, "lexical_recall_at_5": 0.6667, "hybrid_mrr": 1.0, "lexical_mrr": 0.5833, "citation_correctness": 1.0, "abstention_accuracy": 1.0, "leakage": 0, "p50_seconds": 0.0659, "p95_seconds": 0.068}}}
 ```
 
 This is the programmatic 60-question set built by `app.evaluate.build_questions`

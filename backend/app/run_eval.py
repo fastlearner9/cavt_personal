@@ -20,7 +20,6 @@ from app.postgres_seed import seed
 
 
 HOST = "127.0.0.1"
-PORT = 8765
 
 
 def _validate_database() -> None:
@@ -55,15 +54,20 @@ def _validate_pgvector() -> None:
         raise RuntimeError("Live evaluation requires pgvector 0.8.7 or newer.")
 
 
-def _assert_port_available() -> None:
-    with socket.socket() as listener:
-        try:
-            listener.bind((HOST, PORT))
-        except OSError as exc:
-            raise RuntimeError(f"Evaluation port {PORT} is already in use.") from exc
+def _create_listener() -> socket.socket:
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind((HOST, 0))
+    listener.listen(2048)
+    listener.setblocking(False)
+    return listener
 
 
-def _wait_until_ready(server: uvicorn.Server, thread: threading.Thread) -> None:
+def _wait_until_ready(
+    server: uvicorn.Server,
+    thread: threading.Thread,
+    port: int,
+) -> None:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if not thread.is_alive() or server.started:
@@ -76,7 +80,7 @@ def _wait_until_ready(server: uvicorn.Server, thread: threading.Thread) -> None:
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         try:
-            with urlopen(f"http://{HOST}:{PORT}/api/health", timeout=1) as response:
+            with urlopen(f"http://{HOST}:{port}/api/health", timeout=1) as response:
                 if response.status == 200:
                     return
         except (URLError, TimeoutError):
@@ -91,26 +95,34 @@ def run() -> dict:
         raise RuntimeError("Evaluation requires HF_HUB_OFFLINE=1.")
 
     _validate_database()
-    _assert_port_available()
     command.upgrade(Config(str(BACKEND_DIR / "alembic.ini")), "head")
     _validate_pgvector()
     seed_result = seed()
 
+    listener = _create_listener()
+    port = listener.getsockname()[1]
     config = uvicorn.Config(
         "app.main:app",
         host=HOST,
-        port=PORT,
+        port=port,
         log_level="warning",
     )
     server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, name="cavt-eval-api", daemon=True)
-    thread.start()
+    thread = threading.Thread(
+        target=server.run,
+        kwargs={"sockets": [listener]},
+        name="cavt-eval-api",
+        daemon=True,
+    )
     try:
-        _wait_until_ready(server, thread)
-        metrics = run_live(f"http://{HOST}:{PORT}")
+        thread.start()
+        _wait_until_ready(server, thread, port)
+        metrics = run_live(f"http://{HOST}:{port}")
     finally:
         server.should_exit = True
-        thread.join(timeout=10)
+        if thread.ident is not None:
+            thread.join(timeout=10)
+        listener.close()
         if thread.is_alive():
             raise RuntimeError("Evaluation API did not shut down cleanly.")
 
