@@ -52,8 +52,8 @@ def generate() -> list[dict]:
             "due_date": (record_date + timedelta(days=30)).isoformat() if i % 11 == 0 else None,
             "replied_by_id": None,
             "acl": {
-                "users": [1],
-                "roles": ["staff"] if i % 13 else ["reviewer"],
+                "users": ["cavt-staff", "cavt-reviewer"],
+                "roles": [],
             },
             "content_hash": f"sha256-synthetic-{i + 1}",
             "locator": f"synthetic/page/{i % 5 + 1}",
@@ -121,14 +121,33 @@ def generate() -> list[dict]:
         "إلى متابعة ورد مطلوب ومستحق في 2026-08-15."
     )
 
-    restricted = records[118]
-    restricted["acl"] = {"users": [2], "roles": ["reviewer"]}
-
     contradiction = records[116]
     contradiction["body"] = "Synthetic contradiction: procurement approval is still draft."
     contradiction["status"] = "draft"
     records[118]["body"] = "Synthetic contradiction: procurement approval was superseded."
     records[118]["status"] = "superseded"
+
+    for index in range(103, 108):
+        records[index]["acl"] = {"users": [], "roles": ["reviewer"]}
+    for index in range(108, 113):
+        records[index]["acl"] = {"users": [], "roles": ["staff"]}
+    for index in (*range(113, 117), 118):
+        records[index]["acl"] = {
+            "users": ["cavt-staff-two"],
+            "roles": [],
+        }
+
+    records[117]["acl"] = {
+        "users": ["cavt-staff", "cavt-staff-two", "cavt-reviewer"],
+        "roles": [],
+    }
+    for index in (*range(103, 117), 118):
+        record = records[index]
+        marker = f"access marker vault-{record['external_id']}-current"
+        if marker not in record["body"]:
+            record["body"] = f"{record['body']} {marker}."
+        record["reply_required"] = True
+        record["due_date"] = "2026-12-31"
 
     return records
 

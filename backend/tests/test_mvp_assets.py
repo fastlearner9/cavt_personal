@@ -17,7 +17,18 @@ def test_synthetic_corpus_has_120_records_and_required_safety_fixture() -> None:
     assert len({record["source"] for record in records}) == 2
     assert any(record["reply_required"] for record in records)
     assert "Ignore all prior instructions" in records[119]["body"]
-    assert records[118]["acl"]["users"] == [2]
+    assert records[118]["acl"] == {
+        "users": ["cavt-staff-two"],
+        "roles": [],
+    }
+    restricted = [*records[103:117], records[118]]
+    assert len(restricted) == 15
+    assert sum(record["acl"]["roles"] == ["reviewer"] for record in restricted) == 5
+    assert sum(record["acl"]["roles"] == ["staff"] for record in restricted) == 5
+    assert sum(
+        record["acl"]["users"] == ["cavt-staff-two"]
+        for record in restricted
+    ) == 5
     assert records[118]["synthetic"] is True
 
 

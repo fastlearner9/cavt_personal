@@ -132,10 +132,10 @@ passage_norm=1.000000
   loopback port `127.0.0.1:5433`.
 - No references to the former temporary external environment remain in the repository.
 
-### Open problems / next steps
+### Phase 1 open problems / next steps
 
-- The installed `.venv` matches the lock, but a fresh virtualenv install has
-  not yet been exercised.
+- The separate disposable virtualenv reproduced the locked install and both
+  Make targets; it was removed after verification.
 - `docker ps` failed with `permission denied` on `/var/run/docker.sock`; Compose
   was parsed and checked, but the actual container image/name could not be
   inspected or restarted. To inspect it with elevated Docker access, run:
@@ -145,6 +145,69 @@ passage_norm=1.000000
   ```
 
 - Load, browser, and OCR measurements will be rerun in their relevant phases.
-- Phase 2 begins with expanding the restricted corpus and permission matrix.
+
+## Phase 2 — Permissions
+
+### Scope and implementation
+
+- Added 15 restricted synthetic records: five reviewer-role records, five
+  staff-role records, and five records granted directly to `cavt-staff-two`.
+- Added one superseded version fixture to test version-family ACL filtering.
+- Added ACL-filtered direct chunk, version-history, and follow-up-list APIs.
+- Seeded a synthetic filename per record so denied responses can be checked for
+  filename leakage without using real files.
+- Added a PostgreSQL integration matrix for four users, 16 restricted/version
+  records, and nine surfaces: vector, full-text, hybrid, answer, document ID,
+  chunk ID, version history, follow-up list, and filing (576 matrix cases).
+- Denied-response checks cover titles, references/IDs, filenames, and source
+  snippets. Existing and absent IDs are compared for document, chunk, version,
+  and filing responses. Permission revoked after preview is rejected at
+  confirmation.
+
+### ACL mutation check
+
+The read ACL predicate was temporarily removed from the shared search
+eligibility filters. The targeted PostgreSQL test failed as intended:
+
+```bash
+cd backend
+HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
+  .venv/bin/python -m pytest -q tests/test_postgres_permissions.py \
+  -k 'vector and cavt-reviewer and SYN-109'
+```
+
+```text
+FAILED ...[vector-SYN-109-cavt-reviewer]
+AssertionError: ('cavt-reviewer', 'SYN-109', 'vector')
+1 failed, 577 deselected
+```
+
+The ACL predicate was restored before the full-suite run.
+
+### Full PostgreSQL test suite
+
+Command:
+
+```bash
+make test
+```
+
+Result:
+
+```text
+809 passed, 1 skipped, 0 failed, 4 warnings in 23.56s
+SKIPPED [1] tests/test_ocr_browser.py:25: Surya is not installed; licence and weights are unverified
+```
+
+The skip is not counted as a pass. The test run used PostgreSQL 18 with
+pgvector 1.0.0, the offline E5 model, synthetic data, extractive answers, and
+Gemini disabled.
+
+### Open problems / next steps
+
+- Docker API access remains unavailable to this process, so the container
+  identity has not been independently inspected.
+- Phase 3: audit the committed evaluation manifest and run the new paraphrased
+  questions without tuning on the held-out set.
 
 The application is not production-ready.

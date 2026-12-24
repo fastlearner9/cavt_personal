@@ -133,11 +133,11 @@ routes that use the `get_current_user` dependency. That dependency is available
 for protected routes. Use `Depends(require_roles("staff"))` or
 `Depends(require_roles("reviewer"))` to enforce a documented role; passing
 multiple roles allows a user with any one of them. Role checks use the user's
-database relationship, not token claims. The document read routes use explicit
-ACL checks; no current route uses role checks.
+database relationship, not token claims. Document read routes use user- or
+role-based ACL checks.
 `require_document_access("read")` and `require_document_access("write")` check a
-matching user-specific document ACL and return the same 404 for missing grants
-and missing documents. A document
+matching document ACL and return the same 404 for missing grants and missing
+documents. A document
 endpoint should name its path parameter `document_id` and depend on the
 appropriate ACL check before reading or modifying the document. No write
 endpoint is implemented yet.
@@ -149,12 +149,19 @@ The read-only document endpoints require `Authorization: Bearer <token>`:
 - `GET /api/documents` lists documents with an explicit `read` ACL for the
   authenticated user.
 - `GET /api/documents/{document_id}` returns a document only when that user has
-  an explicit `read` ACL. Missing and inaccessible documents return the same
-  `404 Not Found` response.
+  a user- or role-based `read` ACL. Missing and inaccessible documents return
+  the same `404 Not Found` response.
+- `GET /api/chunks/{chunk_id}` returns a chunk only when its document is
+  readable by the authenticated user; missing and inaccessible chunks share
+  the same `404 Not Found` response.
+- `GET /api/documents/{document_id}/versions` lists only readable versions
+  from the document's logical family. An inaccessible requested document
+  returns the same `404 Not Found` response as a missing one.
+- `GET /api/followups` lists follow-up items only from readable documents.
 
-Responses currently expose only `id` and `title`. The shared project contract
-also names a `reference` field, but the current `Document` model has no such
-column; it is omitted rather than inferred from another field.
+The document detail response exposes only `id` and `title`. The versions and
+follow-up responses include their explicit schema fields; none expose source
+filenames.
 
 ## Document search foundation
 

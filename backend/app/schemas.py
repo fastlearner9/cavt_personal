@@ -131,6 +131,34 @@ class DocumentSearchResponse(BaseModel):
     page_size: int = Field(ge=1, le=100)
 
 
+class DocumentChunkResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    chunk_id: PositiveInt
+    document_id: PositiveInt
+    page_number: PositiveInt
+    text: str
+
+
+class DocumentVersionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: PositiveInt
+    version: str
+    title: str
+    status: str | None
+    date: Date | None
+
+
+class FollowUpResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: PositiveInt
+    reference: str | None
+    title: str
+    due_date: Date | None
+
+
 class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

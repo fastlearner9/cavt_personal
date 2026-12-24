@@ -26,7 +26,9 @@ live-browser:
 		$(BACKEND_PYTHON) -m app.browser_smoke
 
 test:
-	cd backend && $(BACKEND_PYTHON) -m pytest -q -rs
+	cd backend && HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+		GEMINI_ENABLED=false ANSWER_MODE=extractive \
+		$(BACKEND_PYTHON) -m pytest -q -rs
 
 docker-up:
 	docker compose up --build

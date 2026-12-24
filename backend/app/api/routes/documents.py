@@ -19,6 +19,7 @@ from app.models import Document, User
 from app.schemas import (
     DocumentIngestionRequest,
     DocumentIngestionResponse,
+    DocumentVersionResponse,
 )
 from app.services.fixtures import FixtureResolutionError
 from app.services.ingestion import (
@@ -151,3 +152,32 @@ def get_document(
     document: Document = Depends(require_document_access("read")),
 ) -> Document:
     return document
+
+
+@router.get(
+    "/{document_id}/versions",
+    response_model=list[DocumentVersionResponse],
+)
+def list_document_versions(
+    document: Document = Depends(require_document_access("read")),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[DocumentVersionResponse]:
+    versions = db.scalars(
+        select(Document)
+        .where(
+            Document.logical_document_id == document.logical_document_id,
+            document_access_condition(current_user.id, "read"),
+        )
+        .order_by(Document.id)
+    )
+    return [
+        DocumentVersionResponse(
+            document_id=version.id,
+            version=version.version,
+            title=version.title,
+            status=version.status,
+            date=version.date,
+        )
+        for version in versions
+    ]

@@ -11,6 +11,7 @@ from app.models import (
     Document,
     DocumentACL,
     DocumentPage,
+    DocumentRoleACL,
     Role,
     User,
 )
@@ -44,6 +45,11 @@ def seed() -> dict:
             session.execute(
                 delete(DocumentACL).where(
                     DocumentACL.document_id.in_(synthetic_document_ids)
+                )
+            )
+            session.execute(
+                delete(DocumentRoleACL).where(
+                    DocumentRoleACL.document_id.in_(synthetic_document_ids)
                 )
             )
             session.execute(
@@ -86,6 +92,14 @@ def seed() -> dict:
             session.add(reviewer)
         session.flush()
 
+        for user, role in (
+            (staff, staff_role),
+            (staff_two, staff_role),
+            (reviewer, reviewer_role),
+        ):
+            if role not in user.roles:
+                user.roles.append(role)
+
         passages = []
         for record in records:
             passages.append(
@@ -126,6 +140,7 @@ def seed() -> dict:
                 department=record["department"],
                 partner=record["partner"],
                 version=record["version"],
+                original_filename=f"{record['external_id']}.pdf",
                 reply_required=record["reply_required"],
                 due_date=due_date,
                 content_hash=record["content_hash"],
@@ -163,27 +178,29 @@ def seed() -> dict:
                 )
             )
 
-            restricted = record["external_id"] == "SYN-119"
-            if restricted:
+            for username in record["acl"]["users"]:
+                acl_user = session.scalar(
+                    select(User).where(User.username == username)
+                )
+                if acl_user is None:
+                    raise ValueError(f"Synthetic ACL user is missing: {username}")
                 session.add(
                     DocumentACL(
                         document_id=document.id,
-                        user_id=reviewer.id,
+                        user_id=acl_user.id,
                         permission="read",
                     )
                 )
-            else:
-                session.add(
-                    DocumentACL(
-                        document_id=document.id,
-                        user_id=staff.id,
-                        permission="read",
-                    )
+            for role_name in record["acl"]["roles"]:
+                acl_role = session.scalar(
+                    select(Role).where(Role.name == role_name)
                 )
+                if acl_role is None:
+                    raise ValueError(f"Synthetic ACL role is missing: {role_name}")
                 session.add(
-                    DocumentACL(
+                    DocumentRoleACL(
                         document_id=document.id,
-                        user_id=reviewer.id,
+                        role_id=acl_role.id,
                         permission="read",
                     )
                 )
