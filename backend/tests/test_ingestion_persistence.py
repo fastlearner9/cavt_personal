@@ -9,6 +9,7 @@ from app.models import (
     AuditEvent,
     Chunk,
     Document,
+    DocumentACL,
     DocumentPage,
     User,
 )
@@ -41,6 +42,7 @@ def ingestion_session_factory(
     for table in (
         User.__table__,
         Document.__table__,
+        DocumentACL.__table__,
         DocumentPage.__table__,
         Chunk.__table__,
         AuditEvent.__table__,

@@ -2,23 +2,32 @@ import json
 import re
 from collections.abc import Iterator, Sequence
 from math import sqrt
+from pathlib import Path
 
 import pytest
+from docx import Document as DocxDocument
 from sqlalchemy import create_engine, event
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.sql.elements import BinaryExpression
 
+from app.ai.local_ingestion import LocalFixtureIngestionAdapter
+from app.ai.search_e5 import MultilingualE5QueryEmbeddingAdapter
 from app.models import (
+    AuditEvent,
     Chunk,
     Document,
     DocumentACL,
     DocumentRoleACL,
+    DocumentPage,
     Role,
     User,
     user_roles,
 )
+from app.schemas import DocumentIngestionRequest
+from app.services.ingestion import DocumentIngestionService
+from app.services.ingestion_persistence import DocumentIngestionPersistenceService
 from app.services.document_search import (
     DocumentSearchService,
     InvalidQueryEmbeddingError,
@@ -108,6 +117,8 @@ def search_session_factory() -> Iterator[sessionmaker[Session]]:
         DocumentACL.__table__,
         DocumentRoleACL.__table__,
         Chunk.__table__,
+        DocumentPage.__table__,
+        AuditEvent.__table__,
     ):
         table.create(engine)
 
@@ -537,6 +548,75 @@ def test_rrf_ties_are_broken_by_chunk_id(
 
     assert vector_chunk < keyword_chunk
     assert [result.chunk_id for result in results] == [vector_chunk, keyword_chunk]
+
+
+def test_local_upload_is_retrievable_by_paraphrase(
+    search_session_factory: sessionmaker[Session],
+    tmp_path: Path,
+) -> None:
+    user_id, _ = _create_user(search_session_factory, "upload-reader")
+    documents = {
+        "distractor.docx": (
+            "The hospitality office submits monthly cafeteria menus to the "
+            "service planning unit before the first business day."
+        ),
+        "inspection.docx": (
+            "After each annual safety inspection, the facilities team stores "
+            "building audit findings in the compliance records archive at "
+            "/Facilities/Compliance/Inspections."
+        ),
+    }
+    for filename, text in documents.items():
+        path = tmp_path / filename
+        document = DocxDocument()
+        document.add_paragraph(text)
+        document.save(path)
+
+    ingestion_service = DocumentIngestionService(
+        adapter=LocalFixtureIngestionAdapter(),
+        persistence_service=DocumentIngestionPersistenceService(
+            search_session_factory
+        ),
+        fixture_resolver=lambda _source, file_ref: tmp_path / f"{file_ref}.docx",
+    )
+    saved_documents = {}
+    for document_id, filename, title in (
+        ("UPLOAD-DISTRACTOR", "distractor.docx", "Synthetic hospitality memo"),
+        ("UPLOAD-INSPECTION", "inspection.docx", "Synthetic inspection report"),
+    ):
+        response = ingestion_service.ingest(
+            DocumentIngestionRequest(
+                id=document_id,
+                version="1",
+                title=title,
+                document_type="report",
+                source="shared",
+                file_ref=Path(filename).stem,
+                language="en",
+                status="approved",
+            ),
+            owner_id=user_id,
+            actor_id=user_id,
+        )
+        assert response.status == "success"
+        assert response.chunk_count == 1
+        saved_documents[document_id] = response.document_id
+
+    session = search_session_factory()
+    try:
+        results = DocumentSearchService(
+            session,
+            MultilingualE5QueryEmbeddingAdapter(),
+        ).search(
+            "Which folder receives the results of the yearly building condition review?",
+            user_id=user_id,
+            limit=2,
+        )
+    finally:
+        session.close()
+
+    assert results[0].document_id == saved_documents["UPLOAD-INSPECTION"]
+    assert results[0].text.startswith("After each annual safety inspection")
 
 
 def test_search_rejects_empty_queries_before_embedding(

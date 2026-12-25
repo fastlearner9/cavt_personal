@@ -2,6 +2,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from app.ai.ingestion import AIIngestionError
+from app.ai.search_e5 import MultilingualE5QueryEmbeddingAdapter
 from app.schemas import (
     DocumentChunkIngestion,
     DocumentMetadata,
@@ -12,6 +13,14 @@ from app.schemas import (
 
 class LocalFixtureIngestionAdapter:
     """Offline local fixture parser for PDF and DOCX MVP ingestion."""
+
+    def __init__(
+        self,
+        embedding_adapter: MultilingualE5QueryEmbeddingAdapter | None = None,
+    ) -> None:
+        self._embedding_adapter = (
+            embedding_adapter or MultilingualE5QueryEmbeddingAdapter()
+        )
 
     def ingest(
         self,
@@ -33,7 +42,7 @@ class LocalFixtureIngestionAdapter:
             )
 
         weak_pages = sum(not page.original_text.strip() for page in pages)
-        chunks = []
+        chunk_texts: list[tuple[int, str, bool]] = []
         for page in pages:
             words = page.original_text.split()
             if not words:
@@ -41,17 +50,39 @@ class LocalFixtureIngestionAdapter:
             for start in range(0, len(words), 300):
                 window = words[start : start + 300]
                 text = " ".join(window)
-                chunks.append(
-                    DocumentChunkIngestion(
-                        chunk_id=str(uuid4()),
-                        page_number=page.page_number,
-                        original_text=text,
-                        normalized_text=text.casefold(),
-                        embedding=[1.0] + [0.0] * 383,
-                        embedding_model="local-placeholder-not-semantic",
-                        weak_ocr=page.weak_ocr,
-                    )
+                chunk_texts.append((page.page_number, text, page.weak_ocr))
+
+        embeddings = []
+        if chunk_texts:
+            try:
+                embeddings = self._embedding_adapter.embed_passages(
+                    [text for _, text, _ in chunk_texts]
                 )
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise AIIngestionError(
+                    "Local E5 passage embedding failed."
+                ) from exc
+        if len(embeddings) != len(chunk_texts):
+            raise AIIngestionError(
+                "Local E5 passage embedding returned an unexpected count."
+            )
+
+        chunks = [
+            DocumentChunkIngestion(
+                chunk_id=str(uuid4()),
+                page_number=page_number,
+                original_text=text,
+                normalized_text=text.casefold(),
+                embedding=embedding,
+                embedding_model=self._embedding_adapter.model_name,
+                weak_ocr=weak_ocr,
+            )
+            for (page_number, text, weak_ocr), embedding in zip(
+                chunk_texts,
+                embeddings,
+                strict=True,
+            )
+        ]
 
         if weak_pages:
             status = "partial"

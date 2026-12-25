@@ -218,7 +218,16 @@ def test_staff_can_ingest_fixture_and_receives_summary(
     assert document.ingestion_status == "partial"
     assert audit is not None
     assert audit.actor_id == user_id
-    assert acl_count == 0
+    assert acl_count == 1
+    with factory() as session:
+        owner_read_access = session.scalar(
+            select(DocumentACL).where(
+                DocumentACL.document_id == body["document_id"],
+                DocumentACL.user_id == user_id,
+                DocumentACL.permission == "read",
+            )
+        )
+    assert owner_read_access is not None
 
 
 def test_ingestion_endpoint_rejects_client_filesystem_path(

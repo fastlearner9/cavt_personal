@@ -11,6 +11,7 @@ from app.models import (
     AuditEvent,
     Chunk,
     Document,
+    DocumentACL,
     DocumentPage,
 )
 from app.schemas import DocumentIngestionRequest, IngestionResult
@@ -111,6 +112,21 @@ class DocumentIngestionPersistenceService:
                     document.supersedes_document_id = None
 
                 session.flush()
+                owner_read_access = session.scalar(
+                    select(DocumentACL).where(
+                        DocumentACL.document_id == document.id,
+                        DocumentACL.user_id == document.owner_id,
+                        DocumentACL.permission == "read",
+                    )
+                )
+                if owner_read_access is None:
+                    session.add(
+                        DocumentACL(
+                            document_id=document.id,
+                            user_id=document.owner_id,
+                            permission="read",
+                        )
+                    )
 
                 if not created:
                     session.execute(
