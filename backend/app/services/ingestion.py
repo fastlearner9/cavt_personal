@@ -48,7 +48,21 @@ class DocumentIngestionService:
             raise DocumentIngestionServiceError(
                 f"Fixture resolution failed: {exc}"
             ) from exc
+        return self.ingest_path(
+            request,
+            path,
+            owner_id=owner_id,
+            actor_id=actor_id,
+        )
 
+    def ingest_path(
+        self,
+        request: DocumentIngestionRequest,
+        path: Path,
+        *,
+        owner_id: int,
+        actor_id: int | None = None,
+    ) -> DocumentIngestionResponse:
         metadata = DocumentMetadata.model_validate(
             request.model_dump(exclude={"source", "file_ref"})
         )

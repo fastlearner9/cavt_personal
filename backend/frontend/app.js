@@ -116,6 +116,8 @@
     documentId: byId("document-id"),
     askForm: byId("ask-form"),
     askSubmit: byId("ask-submit"),
+    uploadForm: byId("upload-form"),
+    uploadMessage: byId("upload-message"),
     answer: byId("answer-output"),
     language: byId("language-toggle"),
   };
@@ -180,7 +182,10 @@
   async function api(path, options = {}) {
     const headers = new Headers(options.headers || {});
     if (state.token) headers.set("Authorization", `Bearer ${state.token}`);
-    if (options.body !== undefined) headers.set("Content-Type", "application/json");
+    if (
+      options.body !== undefined
+      && !(options.body instanceof FormData)
+    ) headers.set("Content-Type", "application/json");
     let response;
     try {
       response = await fetch(path, { ...options, headers });
@@ -542,6 +547,28 @@
     } finally {
       elements.askSubmit.disabled = false;
       elements.askSubmit.replaceChildren(document.createTextNode("Ask "), node("span", "", "→"));
+    }
+  });
+  elements.uploadForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const submit = elements.uploadForm.querySelector("button[type=submit]");
+    submit.disabled = true;
+    elements.uploadMessage.textContent = "";
+    try {
+      const payload = await api("/api/documents/upload", {
+        method: "POST",
+        body: new FormData(elements.uploadForm),
+      });
+      elements.uploadMessage.textContent = state.locale === "ar"
+        ? `تمت الفهرسة محليًا: ${payload.chunk_count} مقطع.`
+        : `Indexed locally: ${payload.chunk_count} passage(s).`;
+      elements.uploadForm.reset();
+      await loadDocuments();
+    } catch (error) {
+      elements.uploadMessage.textContent = error.message;
+      elements.uploadMessage.setAttribute("role", "alert");
+    } finally {
+      submit.disabled = false;
     }
   });
 

@@ -35,6 +35,7 @@ class DocumentPageIngestion(BaseModel):
     page_number: int = Field(gt=0)
     original_text: str
     weak_ocr: bool
+    ocr_confidence: FiniteFloat | None = Field(default=None, ge=0, le=1)
 
 
 class DocumentChunkIngestion(BaseModel):

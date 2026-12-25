@@ -97,6 +97,21 @@
                 <div class="submit-row"><span class="field-help">Grounded in authorized records, not open-web search.</span><button id="ask-submit" class="button button-primary" type="submit">Ask <span aria-hidden="true">→</span></button></div>
               </form>
               <div id="answer-output" class="answer-output" aria-live="polite"></div>
+              <details class="upload-panel">
+                <summary>Upload a PDF or DOCX for your account</summary>
+                <form id="upload-form">
+                  <label>Document title<input name="title" required maxlength="512"></label>
+                  <div class="form-row">
+                    <label>Type<input name="document_type" value="guide" required maxlength="100"></label>
+                    <label>Language<select name="language"><option value="en">English</option><option value="ar">العربية</option></select></label>
+                  </div>
+                  <label>Source<select name="source"><option value="shared">Shared folder</option><option value="diwan">DIWAN</option></select></label>
+                  <label>PDF or DOCX file<input name="file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required></label>
+                  <p class="field-help">Uploads are indexed locally with E5 embeddings, visible only to your account, and scanned pages are marked as lower-confidence OCR.</p>
+                  <button class="button button-primary" type="submit">Upload and index</button>
+                </form>
+                <p id="upload-message" class="form-message" role="status"></p>
+              </details>
             </section>
 
             <aside class="side-column">

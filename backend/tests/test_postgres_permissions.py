@@ -3,6 +3,7 @@ import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -377,6 +378,68 @@ def test_seed_links_current_procurement_procedure_to_its_prior_version(
     assert current.supersedes_document_id == previous.id
     assert current.logical_document_id == previous.logical_document_id
     assert previous.status == "superseded"
+
+
+def test_uploaded_docx_is_retrievable_by_paraphrase(
+    permission_context: PermissionContext,
+) -> None:
+    context = permission_context
+    staff_user_id = context.user_ids["cavt-staff"]
+    buffer = BytesIO()
+    from docx import Document as DocxDocument
+
+    upload_doc = DocxDocument()
+    upload_doc.add_paragraph(
+        "SYNTHETIC upload test. Maintenance reports are archived in "
+        "/Demo/Facilities/Vehicle-Logs. The Facilities team owns the register."
+    )
+    upload_doc.save(buffer)
+    source_bytes = buffer.getvalue()
+
+    response = context.client.post(
+        "/api/documents/upload",
+        headers=_headers(staff_user_id),
+        data={
+            "title": "Synthetic maintenance archive instructions",
+            "document_type": "guide",
+            "language": "en",
+            "source": "shared",
+            "status": "approved",
+            "version": "1",
+        },
+        files={
+            "file": (
+                "maintenance-guide.docx",
+                source_bytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    upload_result = response.json()
+    assert upload_result["status"] == "success"
+    assert upload_result["chunk_count"] > 0
+    assert buffer.getvalue() == source_bytes
+
+    search_response = context.client.post(
+        "/api/search",
+        headers=_headers(staff_user_id),
+        json={
+            "query": "Where should the vehicle maintenance logs be stored?",
+            "page_number": 1,
+            "page_size": 20,
+        },
+    )
+
+    assert search_response.status_code == 200
+    results = search_response.json()["results"]
+    uploaded_document = next(
+        result
+        for result in results
+        if result["document_id"] == upload_result["document_id"]
+    )
+    assert "Vehicle-Logs" in uploaded_document["citation_text"]
 
 
 def _headers(user_id: int) -> dict[str, str]:

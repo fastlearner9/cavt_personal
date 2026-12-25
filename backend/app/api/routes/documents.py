@@ -1,4 +1,10 @@
+import hashlib
+import tempfile
+from pathlib import Path
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import File, Form, UploadFile
 from pydantic import ValidationError
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
@@ -67,6 +73,22 @@ def get_document_ingestion_service() -> DocumentIngestionService:
     )
 
 
+def get_local_upload_ingestion_service() -> DocumentIngestionService:
+    try:
+        persistence_service = DocumentIngestionPersistenceService(
+            get_session_factory()
+        )
+    except (RuntimeError, ValueError, SQLAlchemyError):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Document ingestion is temporarily unavailable.",
+        ) from None
+    return DocumentIngestionService(
+        adapter=LocalFixtureIngestionAdapter(),
+        persistence_service=persistence_service,
+    )
+
+
 def _ingestion_http_error(error: DocumentIngestionServiceError) -> HTTPException:
     cause = error.__cause__
     if isinstance(cause, FixtureResolutionError):
@@ -125,6 +147,84 @@ def ingest_document(
             detail="The ingestion request is invalid.",
         ) from None
     except SQLAlchemyError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Document ingestion is temporarily unavailable.",
+        ) from None
+
+
+@router.post(
+    "/upload",
+    response_model=DocumentIngestionResponse,
+)
+async def upload_document(
+    file: UploadFile = File(...),
+    title: str = Form(..., min_length=1, max_length=512),
+    document_type: str = Form(..., min_length=1, max_length=100),
+    language: str = Form(..., min_length=2, max_length=35),
+    source: str = Form(...),
+    reference: str | None = Form(default=None, max_length=255),
+    family: str | None = Form(default=None, max_length=255),
+    status_value: str = Form(default="unknown", alias="status", max_length=50),
+    version: str = Form(default="1", min_length=1, max_length=100),
+    current_user: User = Depends(require_roles("staff")),
+    ingestion_service: DocumentIngestionService = Depends(
+        get_local_upload_ingestion_service
+    ),
+) -> DocumentIngestionResponse:
+    max_bytes = 25 * 1024 * 1024
+    suffix = Path(file.filename or "").suffix.casefold()
+    if suffix not in {".pdf", ".docx"}:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Upload a PDF or DOCX document.",
+        )
+    content = await file.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="The uploaded document exceeds the 25 MiB limit.",
+        )
+    if not content:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The uploaded document is empty.",
+        )
+
+    record_id = f"UPLOAD-{uuid4().hex}"
+    try:
+        request = DocumentIngestionRequest(
+            id=record_id,
+            version=version,
+            title=title,
+            document_type=document_type,
+            source=source,
+            file_ref="uploaded-file",
+            reference=reference or record_id,
+            family=family,
+            language=language,
+            status=status_value,
+            content_hash=hashlib.sha256(content).hexdigest(),
+        )
+    except ValidationError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The uploaded document metadata is invalid.",
+        ) from None
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="cavt-upload-") as directory:
+            path = Path(directory) / f"source{suffix}"
+            path.write_bytes(content)
+            return ingestion_service.ingest_path(
+                request,
+                path,
+                owner_id=current_user.id,
+                actor_id=current_user.id,
+            )
+    except DocumentIngestionServiceError as exc:
+        raise _ingestion_http_error(exc) from None
+    except (OSError, SQLAlchemyError):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Document ingestion is temporarily unavailable.",

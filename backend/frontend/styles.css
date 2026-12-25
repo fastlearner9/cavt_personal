@@ -89,6 +89,10 @@ input::placeholder, textarea::placeholder { color: #a4afbf; }
 .workspace-actions { display: flex; gap: 8px; }
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(285px, .85fr); gap: 16px; align-items: start; }
 .ask-panel { padding: 24px; }
+.upload-panel { margin-top: 20px; padding-top: 14px; border-top: 1px solid #edf0f5; color: #526484; font-size: 11px; }
+.upload-panel summary { font-weight: 700; cursor: pointer; }
+.upload-panel form { display: grid; gap: 12px; margin-top: 14px; }
+.upload-panel input, .upload-panel select { min-height: 36px; }
 .example-questions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 16px; }
 .example-question { min-height: 34px; padding: 7px 9px; border: 1px solid #e6ebf4; border-radius: 8px; color: #526484; text-align: left; background: #fbfcfe; font-size: 10px; cursor: pointer; }
 .example-question:hover { border-color: #b7c8fa; color: #3654a0; background: #f7f9ff; }

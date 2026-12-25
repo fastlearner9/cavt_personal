@@ -284,6 +284,7 @@ class DocumentIngestionPersistenceService:
                 page_number=page.page_number,
                 original_text=page.original_text,
                 weak_ocr=page.weak_ocr,
+                ocr_confidence=page.ocr_confidence,
             )
             for page in result.pages
         )

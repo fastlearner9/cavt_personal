@@ -1,3 +1,8 @@
+import csv
+import io
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 from uuid import uuid4
 
@@ -41,7 +46,7 @@ class LocalFixtureIngestionAdapter:
                 warnings=["No text or supported pages could be extracted."],
             )
 
-        weak_pages = sum(not page.original_text.strip() for page in pages)
+        weak_pages = sum(page.weak_ocr for page in pages)
         chunk_texts: list[tuple[int, str, bool]] = []
         for page in pages:
             words = page.original_text.split()
@@ -87,7 +92,8 @@ class LocalFixtureIngestionAdapter:
         if weak_pages:
             status = "partial"
             warnings = [
-                "One or more pages had weak or missing text and require OCR review."
+                "One or more pages used OCR and have lower confidence; verify "
+                "their text against the original scan."
             ]
         else:
             status = "success"
@@ -107,19 +113,10 @@ class LocalFixtureIngestionAdapter:
                 from pypdf import PdfReader
             except ImportError as exc:
                 raise AIIngestionError("pypdf is not installed.") from exc
-            reader = PdfReader(str(path))
-            pages = []
-            for number, page in enumerate(reader.pages, start=1):
-                text = page.extract_text() or ""
-                weak = len(text.strip()) < 20
-                pages.append(
-                    DocumentPageIngestion(
-                        page_number=number,
-                        original_text=text,
-                        weak_ocr=weak,
-                    )
-                )
-            return pages
+            return LocalFixtureIngestionAdapter._extract_pdf_pages(
+                path,
+                PdfReader,
+            )
         if suffix == ".docx":
             try:
                 from docx import Document
@@ -139,3 +136,123 @@ class LocalFixtureIngestionAdapter:
                 )
             ]
         raise AIIngestionError("Unsupported fixture file type.")
+
+    @staticmethod
+    def _extract_pdf_pages(path: Path, reader_type: type) -> list[DocumentPageIngestion]:
+        reader = reader_type(str(path))
+        pages = []
+        scanned_pages = []
+        for number, page in enumerate(reader.pages, start=1):
+            text = page.extract_text() or ""
+            if len(text.strip()) < 20:
+                scanned_pages.append(number)
+                pages.append(
+                    DocumentPageIngestion(
+                        page_number=number,
+                        original_text="",
+                        weak_ocr=True,
+                        ocr_confidence=0.0,
+                    )
+                )
+            else:
+                pages.append(
+                    DocumentPageIngestion(
+                        page_number=number,
+                        original_text=text,
+                        weak_ocr=False,
+                        ocr_confidence=1.0,
+                    )
+                )
+
+        if not scanned_pages:
+            return pages
+        renderer = shutil.which("pdftoppm")
+        tesseract = shutil.which("tesseract")
+        if renderer is None or tesseract is None:
+            raise AIIngestionError(
+                "Scanned PDF ingestion requires local pdftoppm and Tesseract."
+            )
+
+        with tempfile.TemporaryDirectory(prefix="cavt-ocr-") as directory:
+            for page_number in scanned_pages:
+                prefix = Path(directory) / f"page-{page_number}"
+                try:
+                    rendered = subprocess.run(
+                        [
+                            renderer,
+                            "-f",
+                            str(page_number),
+                            "-l",
+                            str(page_number),
+                            "-r",
+                            "300",
+                            "-png",
+                            "-singlefile",
+                            str(path),
+                            str(prefix),
+                        ],
+                        check=False,
+                        capture_output=True,
+                        timeout=60,
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    raise AIIngestionError(
+                        f"Rendering scanned PDF page {page_number} timed out."
+                    ) from exc
+                if rendered.returncode != 0:
+                    raise AIIngestionError(
+                        f"Rendering scanned PDF page {page_number} failed."
+                    )
+
+                image_path = prefix.with_suffix(".png")
+                try:
+                    recognized = subprocess.run(
+                        [
+                            tesseract,
+                            str(image_path),
+                            "stdout",
+                            "-l",
+                            "ara+eng",
+                            "--psm",
+                            "3",
+                            "tsv",
+                        ],
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=60,
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    raise AIIngestionError(
+                        f"OCR of scanned PDF page {page_number} timed out."
+                    ) from exc
+                if recognized.returncode != 0:
+                    raise AIIngestionError(
+                        f"OCR of scanned PDF page {page_number} failed."
+                    )
+
+                rows = csv.DictReader(io.StringIO(recognized.stdout), delimiter="\t")
+                words = []
+                confidences = []
+                for row in rows:
+                    word = (row.get("text") or "").strip()
+                    if not word:
+                        continue
+                    words.append(word)
+                    try:
+                        confidence = float(row.get("conf", "-1"))
+                    except ValueError:
+                        continue
+                    if confidence >= 0:
+                        confidences.append(confidence / 100)
+                page = pages[page_number - 1]
+                page.original_text = " ".join(words)
+                page.weak_ocr = True
+                page.ocr_confidence = (
+                    min(0.79, sum(confidences) / len(confidences))
+                    if confidences
+                    else 0.0
+                )
+        return pages
