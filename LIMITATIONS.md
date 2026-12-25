@@ -23,8 +23,11 @@
   model files for offline startup.
 - The 120-row corpus is measured with exact vector ordering and no approximate
   vector index. Larger corpora and higher concurrency have not been tested.
-- The previous eight-page Tesseract run measured CER 43.41% on clean pages
-  and 44.00% on low-quality pages. The Phase E RAQM/CER recheck is pending.
+- The corrected eight-page Tesseract benchmark measured CER 34.88% on six
+  clean pages and 0% on two low-quality pages. The low-quality result is based
+  on only two simple synthetic lines; clean pages 1 and 3 produced empty OCR
+  output. The old 43.41%/44.00% result used the previous shaping and output
+  reversal, so it is not directly comparable.
 - Surya is not installed; its test is skipped, not passed.
 - Docker startup, service restart, and reboot recovery have not been verified
   in an environment with Docker daemon permissions. A physically disconnected

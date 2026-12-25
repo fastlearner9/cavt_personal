@@ -6,9 +6,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-import arabic_reshaper
-from bidi.algorithm import get_display
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, features
 
 
 GROUND_TRUTH = [
@@ -25,6 +23,7 @@ FONT_PATH = Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf")
 SAMPLE_IMAGE = Path(__file__).resolve().parents[1] / "eval" / "ocr_sample.png"
 LOW_QUALITY_PAGES = {5, 8}
 DPI = 300
+SAMPLE_PAGE = 2
 
 
 def levenshtein(a: str, b: str) -> int:
@@ -51,9 +50,15 @@ def _normalize_for_cer(text: str) -> str:
 def _render_page(text: str, font: ImageFont.FreeTypeFont) -> Image.Image:
     image = Image.new("RGB", (1400, 280), "white")
     draw = ImageDraw.Draw(image)
-    shaped = arabic_reshaper.reshape(text)
-    display = get_display(shaped)
-    draw.text((700, 110), display, font=font, fill="black", anchor="mm")
+    draw.text(
+        (700, 110),
+        text,
+        font=font,
+        fill="black",
+        anchor="mm",
+        direction="rtl",
+        language="ar",
+    )
     return image
 
 
@@ -101,6 +106,8 @@ def _run_tesseract(path: Path) -> tuple[str, float]:
 def run(sample_image_path: Path | None = None) -> dict:
     if not FONT_PATH.is_file():
         raise RuntimeError(f"Arabic font is missing: {FONT_PATH}")
+    if not features.check("raqm"):
+        raise RuntimeError("Pillow was built without RAQM support")
     font = ImageFont.truetype(str(FONT_PATH), 54)
     sample_image_path = sample_image_path or SAMPLE_IMAGE
     metrics = {
@@ -120,16 +127,16 @@ def run(sample_image_path: Path | None = None) -> dict:
             image = _degrade(_render_page(truth, font), page_number)
             path = Path(directory) / f"synthetic-arabic-{page_number}.png"
             image.save(path, dpi=(DPI, DPI))
-            if page_number == 1:
+            if page_number == SAMPLE_PAGE:
                 image.save(sample_image_path, dpi=(DPI, DPI))
 
             processed_path = Path(directory) / f"processed-{page_number}.png"
             _preprocess(image).save(processed_path, dpi=(DPI, DPI))
             raw_output, elapsed = _run_tesseract(processed_path)
-            if page_number == 1:
+            if page_number == SAMPLE_PAGE:
                 sample_raw_output = raw_output.strip()
             expected = _normalize_for_cer(truth)
-            recognized = _normalize_for_cer(get_display(raw_output))
+            recognized = _normalize_for_cer(raw_output)
             group = metrics[quality]
             group["characters"] += len(expected)
             group["errors"] += levenshtein(expected, recognized)
@@ -157,16 +164,17 @@ def run(sample_image_path: Path | None = None) -> dict:
         "pages": len(GROUND_TRUTH),
         "dpi": DPI,
         "languages": ["ara", "eng"],
-        "rendering": "arabic_reshaper + python-bidi; right-to-left display",
+        "rendering": "Pillow RAQM with logical Unicode text and direction=rtl",
         "preprocessing": "grayscale, autocontrast, threshold at 165",
-        "cer_formula": "Levenshtein(reference, python-bidi RTL-normalized OCR) / reference characters; NFC and whitespace-normalized",
+        "cer_formula": "Levenshtein(reference, raw Tesseract output) / reference characters; NFC and whitespace-normalized",
         "quality": quality_results,
         "seconds_per_page": round(sum(all_seconds) / len(all_seconds), 4),
         "p50_seconds": round(ordered_seconds[len(ordered_seconds) // 2], 4),
         "p95_seconds": round(ordered_seconds[-1], 4),
         "sample": {
+            "page": SAMPLE_PAGE,
             "image": str(sample_image_path),
-            "ground_truth": GROUND_TRUTH[0],
+            "ground_truth": GROUND_TRUTH[SAMPLE_PAGE - 1],
             "raw_output": sample_raw_output,
         },
     }

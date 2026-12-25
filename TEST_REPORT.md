@@ -9,7 +9,7 @@ counted as passed. The system is not production-ready.
 Command: `make test`
 
 ```text
-832 passed, 1 skipped, 4 warnings in 50.65s
+832 passed, 1 skipped, 4 warnings in 51.39s
 SKIPPED [1] tests/test_ocr_browser.py:35:
 Surya is not installed; licence and weights are unverified
 ```
@@ -106,6 +106,39 @@ Command: `make load-test`
 Result: **100 passed, 0 failed, 0 skipped**. This is one local synthetic
 query shape and does not measure cold-start or peak RAM.
 
+## Phase E — OCR recheck
+
+Pillow `features.check("raqm")` returned `True`. Tesseract was `5.5.0` with
+`ara`, `eng`, and `osd` installed. The benchmark uses `ara+eng`, PSM 6, 300
+DPI, grayscale/autocontrast, and a binary threshold at 165.
+
+Command:
+
+```bash
+cd backend && HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+  .venv/bin/python -m app.ocr_benchmark
+```
+
+Result: **8 pages, 0 failed, 0 skipped**. CER uses NFC/whitespace-normalized
+reference text versus raw Tesseract output, divided by reference characters;
+it no longer applies an RTL reversal to OCR output.
+
+| Page quality | Pages | CER | Mean seconds/page |
+|---|---:|---:|---:|
+| Clean | 6 | 34.88% | 0.1985 |
+| Low quality | 2 | 0.00% | 0.1924 |
+
+Overall mean was `0.1970 s/page`, p50 `0.1976 s`, p95 `0.2265 s`. Pages 1
+and 3 produced empty OCR output; the other six matched the generated text.
+The low-quality score is only two easy synthetic lines and should not be
+treated as representative document OCR performance. The previous 43.41% /
+44.00% figures used a different, incorrect renderer/output normalization and
+are not directly comparable.
+
+Sample: [page 2 image](./backend/eval/ocr_sample.png). Ground truth:
+`إجراء إدارة المراسلات رقم 2`. Raw Tesseract output:
+`إجراء إدارة المراسلات رقم 2`.
+
 ## Environment and remaining checks
 
 - Python 3.14.4; PostgreSQL 18; pgvector extension 1.0.0.
@@ -113,8 +146,8 @@ query shape and does not measure cold-start or peak RAM.
   folder connector.
 - Host probe: Ryzen 7 7435HS, 16 logical CPUs, 7,412,428 kB RAM, RTX 2050
   with 4,096 MiB. OCR host: Tesseract 5.5.0 with `ara`, `eng`, and `osd`.
-- Previous OCR baseline: CER 43.41% clean and 44.00% low-quality. Phase E
-  RAQM/CER recheck is pending.
+- Current OCR measurement is detailed above; clean CER remains high and the
+  eight-page synthetic corpus does not establish real-world OCR quality.
 - Docker daemon startup, reboot recovery, and physical network-disconnected
   startup remain unverified. `make browser-test` blocked all non-loopback
   browser requests, and evaluation set offline model flags; these do not
