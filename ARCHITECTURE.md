@@ -17,8 +17,10 @@ flowchart TD
   DB --> H
   H --> X["Pinned ONNX CPU sentence reranker"]
   X --> G["Extractive answer · validate evidence IDs"]
+  G --> V["ACL-filtered prior-version chain"]
   G --> T["Agreement task · group authorized same-partner evidence by date"]
-  T --> C["Citations include exact quote, source, status, date, version"]
+  V --> C["Citations include exact quote, document ID, source, status, date, version"]
+  T --> C
   C --> UI["Answer · highlighted quote · source/status"]
   UI --> W["Filing preview"]
   W --> V["Assigned reviewer · simulated approve/reject"]
@@ -43,7 +45,13 @@ flowchart TD
   `71cee4be46041e0d204350b57189e5903fe735e1`. The CPU reranker uses max length
   384, batch size 32, and the answer orchestration abstains below score `0.2`
   except for the separately guarded paired-conflict path. Evidence IDs are validated
-  before citations are returned.
+  before citations are returned. The cited document's supersedes chain is
+  followed only while each prior version passes the same read ACL predicate.
+- The UI defaults answer language to Auto and estimates the question language
+  from Arabic versus Latin letter counts. If the chosen answer language differs
+  from the citation's language, the exact extractive quote is preserved and a
+  fixed note explicitly says no machine translation was performed. Citation
+  dates render in an isolated LTR span, including on RTL pages.
 - For the `agreements` task, the extractive adapter can return up to three
   retrieved, ACL-hydrated passages for the single partner named in the
   question, ordered by document date. It does not retrieve outside the

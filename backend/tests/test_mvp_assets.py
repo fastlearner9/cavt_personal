@@ -44,6 +44,8 @@ def test_corpus_supports_partner_history_uncertain_followup_and_versions() -> No
     assert records["SYN-001"]["supersedes_id"] == "SYN-125"
     assert records["SYN-125"]["status"] == "superseded"
     assert records["SYN-125"]["version"] == "2"
+    assert "documented budget approval" in records["SYN-001"]["body"]
+    assert "تسجيل المورد وأهليته" in records["SYN-001"]["body"]
 
 
 def test_phase_a2_metadata_and_protected_record_regression() -> None:

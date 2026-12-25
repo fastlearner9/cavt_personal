@@ -9,41 +9,43 @@ counted as passed. The system is not production-ready.
 Command: `make test`
 
 ```text
-845 passed, 1 skipped, 4 warnings in 44.27s
+847 passed, 1 skipped, 4 warnings in 58.52s
 SKIPPED [1] tests/test_ocr_browser.py:35:
 Surya is not installed; licence and weights are unverified
 ```
 
-Result: **passed 845, failed 0, skipped 1**. Warnings were Starlette/httpx
+Result: **passed 847, failed 0, skipped 1**. Warnings were Starlette/httpx
 and test-only short JWT-key deprecations. Gemini was disabled and the model
 environment was offline.
 
 ## Frozen tuning set — 70 questions
 
 Command: `make eval` (PostgreSQL 18 + pgvector, offline E5, 125 seeded records,
-15 restricted). The run completed on commit `d502260`; this is the tuning
-split, not the 30-question check split or either holdout.
+15 restricted). This latest tuning run uses the bilingual procurement content
+and citation/version fixes in the current worktree; it is not the 30-question
+check split or either holdout.
 
 | Metric | Overall | Arabic (32) | English (38) |
 |---|---:|---:|---:|
 | Recall@5 | 0.8286 | 0.6667 | 0.9500 |
-| MRR | 0.6881 | 0.5056 | 0.8250 |
-| Strict citation correctness | 18/42 (0.4286) | 6/18 (0.3333) | 12/24 (0.5000) |
-| Abstention accuracy | 10/14 (0.7143) | 6/7 (0.8571) | 4/7 (0.5714) |
-| False answers / false refusals | 4 / 4 | 1 / 2 | 3 / 2 |
+| MRR | 0.6810 | 0.5222 | 0.8000 |
+| Strict citation correctness | 19/43 (0.4419) | 6/19 (0.3158) | 13/24 (0.5417) |
+| Abstention accuracy | 9/14 (0.6429) | 5/7 (0.7143) | 4/7 (0.5714) |
+| False answers / false refusals | 5 / 3 | 2 / 1 | 3 / 2 |
 | Leakage | 0 | 0 | 0 |
-| Answer p50 / p95 | 0.8573 / 1.5379 s | 0.9586 / 1.5885 s | 0.8182 / 1.3834 s |
-| Search p50 / p95 | 0.0346 / 0.0525 s | 0.0358 / 0.0713 s | 0.0341 / 0.0458 s |
+| Answer p50 / p95 | 0.8091 / 1.4482 s | 0.8593 / 1.4841 s | 0.7308 / 1.2698 s |
+| Search p50 / p95 | 0.0299 / 0.0424 s | 0.0304 / 0.0548 s | 0.0297 / 0.0424 s |
 
-At the configured 0.2 threshold, the threshold scan reported 4 false answers
-and 4 false refusals. Targets are not met for citations, Arabic recall, or
+At the configured 0.2 threshold, the threshold scan reported 5 false answers
+and 3 false refusals. Targets are not met for citations, Arabic recall, or
 false answers/refusals.
 
 ## Separate check split — 30 questions, one run
 
-Command: `make eval-check`; run once after the tuning code was frozen. No
-changes were made to questions, expectations, scorer, ranking, or thresholds
-after this measurement.
+Command: `make eval-check`; measured once on commit `3953de9`, before the
+subsequent UI, citation-schema, and bilingual corpus corrections. It is
+preserved as a historical check result and was not rerun or used for tuning.
+Questions, expectations, scorer, ranking, and thresholds remain unchanged.
 
 | Metric | Overall | Arabic (18) | English (12) |
 |---|---:|---:|---:|
@@ -113,15 +115,20 @@ Command: `make browser-test` (Playwright bundled Chromium)
   "t6_observer_accessible_documents": 1,
   "arabic_direction": "rtl",
   "arabic_language": "ar",
-  "mobile_document_width": 390
+  "mobile_document_width": 390,
+  "auto_language_arabic": true,
+  "auto_language_english": true,
+  "explicit_language_mismatch_note": true,
+  "procurement_previous_version_ids": ["SYN-125"],
+  "citation_date_direction": {"direction": "ltr", "unicodeBidi": "isolate"}
 }
 ```
 
-Latest command passed. The English and Arabic agreement shortcuts returned
-dated citations for the agreement, meeting minutes, and correspondence. Browser
-tests also cover login, Arabic procurement search, quoted passage highlighting,
-reviewer reject/approve, prompt-injection content, role ACLs, source hashes,
-mobile width, and blocking external requests.
+Latest command passed. Browser assertions also verified Auto detection for
+Arabic and English, an explicit language mismatch note without translated
+quotes, LTR dates inside RTL citations, the visible document ID and metadata,
+readable superseded version `SYN-125`, and Arabic procurement text beyond its
+title. Both Partner Delta shortcuts returned the three dated sources.
 
 Command: `make load-test`
 

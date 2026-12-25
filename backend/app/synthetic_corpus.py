@@ -83,9 +83,14 @@ def generate() -> list[dict]:
     records[0]["title"] = "Latest approved procurement procedure"
     records[0]["body"] = (
         "SYNTHETIC approved procurement procedure. This is the latest approved "
-        "version 3. Procurement requests require budget approval, supplier "
-        "verification, and records-office filing. إجراء المشتريات المعتمد "
-        "الأحدث والإصدار الثالث والموافق عليه."
+        "version 3. Procurement requests require documented budget approval "
+        "before purchase. Staff must verify a supplier's registration and "
+        "eligibility before issuing an order. Completed requests, budget "
+        "approvals, and supplier checks must be filed with the Records Office. "
+        "إجراء المشتريات المعتمد الأحدث والإصدار الثالث والموافق عليه. يجب "
+        "توثيق اعتماد الميزانية قبل الشراء. يجب التحقق من تسجيل المورد وأهليته "
+        "قبل إصدار الطلب. تحفظ الطلبات المكتملة وموافقات الميزانية ونتائج "
+        "التحقق لدى مكتب السجلات."
     )
 
     records[1]["status"] = "active"

@@ -145,6 +145,7 @@ class DocumentVersionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     document_id: PositiveInt
+    source_record_id: str | None = None
     version: str
     title: str
     status: str | None
@@ -162,8 +163,10 @@ class AskCitation(BaseModel):
     source: DocumentSource | None
     status: str | None
     date: Date | None = None
+    language: str | None = None
     version: str | None = None
     quote: str
+    previous_versions: list[DocumentVersionResponse] = Field(default_factory=list)
 
 
 class FollowUpResponse(BaseModel):

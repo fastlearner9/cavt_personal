@@ -127,6 +127,8 @@ async def run(
         await page.get_by_role("button", name="Sign in").click()
         await page.wait_for_selector("#workspace:not(.hidden)")
         await page.locator("#record-count").wait_for()
+        if await page.locator("#locale").input_value() != "auto":
+            raise AssertionError("Answer language did not default to Auto.")
 
         staff_scope = await _search_scoped_to_library(
             page,
@@ -137,19 +139,128 @@ async def run(
 
         await page.locator("#language-toggle").click()
         await page.locator("#question").fill(
-            "ما نسخة تعليمات المشتريات المعتمدة التي ينبغي اتباعها حاليًا؟"
+            "ما إجراءات الميزانية والتحقق من المورد قبل الشراء في إجراء المشتريات المعتمد؟"
         )
-        async with page.expect_response(
+        async with page.expect_request(
+            lambda request: request.url.endswith("/api/ask")
+        ) as arabic_request, page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as arabic_event:
             await page.locator("#ask-submit").click()
+        arabic_request_payload = (await arabic_request.value).post_data_json
         arabic_payload = await (await arabic_event.value).json()
         await _wait_for_answer(page)
+        if arabic_request_payload["locale"] != "ar":
+            raise AssertionError("Auto did not detect the Arabic question language.")
         if (
             arabic_payload["state"] != "answered"
             or not any(
                 citation["document_id"] == "SYN-001"
                 for citation in arabic_payload["citations"]
+            )
+        ):
+            raise AssertionError("T1 Arabic retrieval did not cite SYN-001.")
+        citation = next(
+            item
+            for item in arabic_payload["citations"]
+            if item["document_id"] == "SYN-001"
+        )
+        if not any(
+            detail in citation["quote"]
+            for detail in (
+                "توثيق اعتماد الميزانية",
+                "التحقق من تسجيل المورد",
+            )
+        ):
+            raise AssertionError(
+                "T1 Arabic citation did not show relevant procurement steps."
+            )
+        if not any(
+            version["source_record_id"] == "SYN-125"
+            and version["status"] == "superseded"
+            for version in citation["previous_versions"]
+        ):
+            raise AssertionError("T1 did not include its readable superseded version.")
+        date_locator = page.locator(".citation-date[dir='ltr']").first
+        if await date_locator.count() == 0:
+            raise AssertionError("Citation dates were not isolated left-to-right.")
+        date_style = await date_locator.evaluate(
+            "(element) => ({ direction: getComputedStyle(element).direction, "
+            "unicodeBidi: getComputedStyle(element).unicodeBidi })"
+        )
+        if date_style != {"direction": "ltr", "unicodeBidi": "isolate"}:
+            raise AssertionError(f"Arabic citation date direction is wrong: {date_style}")
+        visible_citation = page.locator(".citation").filter(
+            has_text="SYN-001"
+        ).first
+        procedure_title = await visible_citation.locator(
+            ".citation-title"
+        ).inner_text()
+        procedure_details = await visible_citation.locator(
+            ".citation-source-meta"
+        ).first.inner_text()
+        if (
+            "Latest approved procurement procedure" not in procedure_title
+            or "SYN-001" not in procedure_details
+            or citation["version"] not in procedure_details
+            or "معتمد" not in procedure_details
+            or citation["date"] not in procedure_details
+        ):
+            raise AssertionError(
+                "The procurement citation omitted its title or metadata."
+            )
+        if await visible_citation.locator(".previous-version-link").count() == 0:
+            raise AssertionError("The previous procurement version was not linked.")
+        if "مستبدل" not in await visible_citation.locator(
+            ".previous-version-status"
+        ).inner_text():
+            raise AssertionError("The prior procurement version was not marked superseded.")
+
+        await page.locator("#locale").select_option("en")
+        await page.locator("#question").fill(
+            "ما إجراءات الميزانية والتحقق من المورد قبل الشراء في إجراء المشتريات المعتمد؟"
+        )
+        async with page.expect_request(
+            lambda request: request.url.endswith("/api/ask")
+        ) as mismatched_request, page.expect_response(
+            lambda response: response.url.endswith("/api/ask")
+        ) as mismatch_event:
+            await page.locator("#ask-submit").click()
+        mismatch_request_payload = (
+            await mismatched_request.value
+        ).post_data_json
+        mismatch_payload = await (await mismatch_event.value).json()
+        await _wait_for_answer(page)
+        if mismatch_request_payload["locale"] != "en":
+            raise AssertionError("The explicitly selected answer language was ignored.")
+        language_mismatch_note_visible = await page.locator(
+            ".language-mismatch-note"
+        ).is_visible()
+        if not language_mismatch_note_visible:
+            raise AssertionError("The answer omitted its no-translation note.")
+        if (
+            not mismatch_payload["citations"]
+            or mismatch_payload["answer"]
+            != " ".join(citation["quote"] for citation in mismatch_payload["citations"])
+        ):
+            raise AssertionError("The mismatched-language answer translated or changed evidence.")
+
+        await page.locator("#locale").select_option("auto")
+        await page.locator("#language-toggle").click()
+        await page.locator("#question").fill(
+            "ما إجراءات الميزانية والتحقق من المورد قبل الشراء في إجراء المشتريات المعتمد؟"
+        )
+        async with page.expect_response(
+            lambda response: response.url.endswith("/api/ask")
+        ) as arabic_auto_event:
+            await page.locator("#ask-submit").click()
+        arabic_auto_payload = await (await arabic_auto_event.value).json()
+        await _wait_for_answer(page)
+        if (
+            arabic_auto_payload["state"] != "answered"
+            or not any(
+                citation["document_id"] == "SYN-001"
+                for citation in arabic_auto_payload["citations"]
             )
         ):
             raise AssertionError("T1 Arabic retrieval did not cite SYN-001.")
@@ -161,12 +272,17 @@ async def run(
         await page.locator("#question").fill(
             "Which officially approved purchasing procedure should employees rely on now?"
         )
-        async with page.expect_response(
+        async with page.expect_request(
+            lambda request: request.url.endswith("/api/ask")
+        ) as answer_request, page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as answer_event:
             await page.locator("#ask-submit").click()
+        answer_request_payload = (await answer_request.value).post_data_json
         answer_payload = await (await answer_event.value).json()
         await _wait_for_answer(page)
+        if answer_request_payload["locale"] != "en":
+            raise AssertionError("Auto did not detect the English question language.")
         citation_count = await page.locator(
             "#answer-output .citation-list .citation"
         ).count()
@@ -179,6 +295,20 @@ async def run(
             )
         ):
             raise AssertionError("T2 did not render a grounded SYN-001 answer.")
+        for answer_citation in answer_payload["citations"]:
+            citation_card = page.locator(".citation").filter(
+                has_text=answer_citation["document_id"]
+            )
+            if (
+                await citation_card.count() != 1
+                or answer_citation["document_id"]
+                not in await citation_card.locator(
+                    ".citation-source-meta"
+                ).first.inner_text()
+            ):
+                raise AssertionError(
+                    "A citation did not visibly include its document ID."
+                )
         if await page.locator("#answer-output .citation-source-meta").count() == 0:
             raise AssertionError("T2 did not render citation source and status.")
         citation = answer_payload["citations"][0]
@@ -199,7 +329,12 @@ async def run(
             or citation["status"].casefold()
             not in citation_details.casefold()
         ):
-            raise AssertionError("T2 did not show the actual source and status.")
+            raise AssertionError(
+                "T2 did not show the actual source and status: "
+                f"locale={answer_request_payload['locale']!r}, "
+                f"expected source={expected_source_label!r}, "
+                f"status={citation['status']!r}, rendered={citation_details!r}"
+            )
         assert_sources_unchanged()
 
         await page.locator(
@@ -234,6 +369,20 @@ async def run(
             "#answer-output .citation-source-meta"
         ).count() != 3:
             raise AssertionError("Partner timeline did not render all three sources.")
+        for partner_citation in partner_citations:
+            partner_card = page.locator(".citation").filter(
+                has_text=partner_citation["document_id"]
+            )
+            if (
+                await partner_card.count() != 1
+                or partner_citation["document_id"]
+                not in await partner_card.locator(
+                    ".citation-source-meta"
+                ).inner_text()
+            ):
+                raise AssertionError(
+                    "A Partner Delta citation omitted its visible document ID."
+                )
         assert_sources_unchanged()
 
         await page.locator("#language-toggle").click()
@@ -259,6 +408,7 @@ async def run(
             )
         await page.locator("#language-toggle").click()
         assert_sources_unchanged()
+        await page.locator("#language-toggle").click()
 
         await page.locator("#task").select_option("search")
         await page.locator("#question").fill("SYN-104")
@@ -450,6 +600,14 @@ async def run(
             len(arabic_partner_payload["citations"]) == 3
         ),
         "partner_cited_document_ids": sorted(expected_partner_ids),
+        "auto_language_arabic": arabic_request_payload["locale"] == "ar",
+        "auto_language_english": answer_request_payload["locale"] == "en",
+        "explicit_language_mismatch_note": language_mismatch_note_visible,
+        "procurement_previous_version_ids": [
+            version["source_record_id"]
+            for version in citation["previous_versions"]
+        ],
+        "citation_date_direction": date_style,
     }
 
 

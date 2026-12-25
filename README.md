@@ -30,6 +30,9 @@ For local-only demo login, use `cavt-staff` and the synthetic test password
 `1234`. The other seeded accounts are `cavt-reviewer`,
 `cavt-staff-two`, and `cavt-load-observer`. These credentials must never be
 reused elsewhere. Do not put real documents or real credentials in the demo.
+Answer language defaults to Auto (question language). A manually selected
+answer language changes fixed labels only; evidence remains quoted as stored,
+with a note instead of machine translation when source language differs.
 
 ## Development and verification
 

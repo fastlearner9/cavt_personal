@@ -277,8 +277,10 @@ def test_ask_returns_answer_with_backend_verified_citations(
                 "source": "shared",
                 "status": "approved",
                 "date": "2026-06-12",
+                "language": "en",
                 "version": "1",
                 "quote": "Version 2 is approved.",
+                "previous_versions": [],
             }
         ],
         "warnings": [],
@@ -302,6 +304,80 @@ def test_ask_returns_answer_with_backend_verified_citations(
     assert adapter_evidence.date == date(2026, 6, 12)
     assert adapter_evidence.status == "approved"
     assert adapter_evidence.metadata.title == "Backend verified title"
+
+
+def test_ask_citation_lists_only_readable_superseded_versions(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, _ = ask_api
+    reader_id = _create_user(factory, "version-reader")
+    other_owner_id = _create_user(factory, "version-other-owner")
+    current = _create_document(
+        factory,
+        owner_id=reader_id,
+        source_record_id="SYN-001",
+        title="Latest procurement procedure",
+        quote="Supplier checks and records-office filing are required.",
+        grant_user_id=reader_id,
+    )
+    readable_previous = _create_document(
+        factory,
+        owner_id=other_owner_id,
+        source_record_id="SYN-125",
+        title="Previous procurement procedure",
+        quote="Previous synthetic procedure.",
+        grant_user_id=reader_id,
+    )
+    restricted_previous = _create_document(
+        factory,
+        owner_id=other_owner_id,
+        source_record_id="SYN-099",
+        title="Restricted older procedure",
+        quote="Restricted synthetic procedure.",
+        grant_user_id=other_owner_id,
+    )
+    with factory.begin() as session:
+        current_document = session.get(Document, current.document_id)
+        readable_document = session.get(Document, readable_previous.document_id)
+        restricted_document = session.get(Document, restricted_previous.document_id)
+        assert current_document is not None
+        assert readable_document is not None
+        assert restricted_document is not None
+        current_document.version = "3"
+        readable_document.version = "2"
+        readable_document.status = "superseded"
+        restricted_document.version = "1"
+        restricted_document.status = "superseded"
+        readable_document.logical_document_id = current_document.logical_document_id
+        restricted_document.logical_document_id = current_document.logical_document_id
+        readable_document.supersedes_document_id = restricted_document.id
+        current_document.supersedes_document_id = readable_document.id
+
+    search_service.results = [current]
+    response = client.post(
+        "/api/ask",
+        headers=_headers(reader_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 200
+    citation = response.json()["citations"][0]
+    assert citation["document_id"] == "SYN-001"
+    assert citation["previous_versions"] == [
+        {
+            "document_id": readable_previous.document_id,
+            "source_record_id": "SYN-125",
+            "version": "2",
+            "title": "Previous procurement procedure",
+            "status": "superseded",
+            "date": "2026-06-12",
+        }
+    ]
 
 
 def test_ask_requires_authentication(

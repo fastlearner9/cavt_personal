@@ -15,29 +15,32 @@ are disabled.
 
 ## Evaluation — separate datasets
 
-| Metric | Tuning (70) | Check (30, once) | Holdout v2 (15, once) |
+| Metric | Tuning (70; latest corpus) | Check (30; once, prior revision) | Holdout v2 (15, once) |
 |---|---:|---:|---:|
 | Recall@5 | 0.8286 (AR 0.6667, EN 0.9500) | 0.6000 (AR 0.4000, EN 1.0000) | 0.8750 (AR 0.8000, EN 1.0000) |
-| MRR | 0.6881 | 0.5667 | 0.7188 |
-| Strict citations | 18/42 (42.86%) | 6/15 (40.00%) | 5/10 (50%) |
-| Abstention accuracy | 10/14 (71.43%) | 6/6 (100%) | 2/7 (28.57%) |
-| False answers / refusals | 4 / 4 | 0 / 5 | 5 / 0 |
+| MRR | 0.6810 | 0.5667 | 0.7188 |
+| Strict citations | 19/43 (44.19%) | 6/15 (40.00%) | 5/10 (50%) |
+| Abstention accuracy | 9/14 (64.29%) | 6/6 (100%) | 2/7 (28.57%) |
+| False answers / refusals | 5 / 3 | 0 / 5 | 5 / 0 |
 | Leakage | 0 | 0 | 0 |
-| Answer p50 / p95 | 0.8573 / 1.5379 s | 0.8844 / 2.1744 s | 0.8643 / 2.5354 s |
+| Answer p50 / p95 | 0.8091 / 1.4482 s | 0.8844 / 2.1744 s | 0.8643 / 2.5354 s |
 
-Tuning command: `make eval`. Check command: `make eval-check`; run once with
-no tuning afterwards. Holdout v2 was a separate historical one-time run; it
-was not rerun. None of the quality, citation, or abstention target rates are
-met consistently. Holdout v2 question-level results remain in
+Tuning command: `make eval`. The check split was run once on commit
+`3953de9`, before the current UI/corpus corrections, and was not rerun.
+Holdout v2 was a separate historical one-time run; it was not rerun. None of
+the quality, citation, or abstention target rates are met consistently.
+Holdout v2 question-level results remain in
 [`HOLDOUT_RESULTS.md`](./HOLDOUT_RESULTS.md).
 
 ## Security, browser, and capacity evidence
 
 The test corpus contains 125 synthetic records, 15 restricted. The latest
-`make test` passed **845**, failed **0**, skipped **1** (Surya unavailable;
+`make test` passed **847**, failed **0**, skipped **1** (Surya unavailable;
 not counted as passed). Latest `make browser-test` passed T1–T6, including
 English and Arabic Partner Delta timeline summaries citing dated records
-`SYN-121`, `SYN-122`, and `SYN-123`. Reviewer approve/reject both passed;
+`SYN-121`, `SYN-122`, and `SYN-123`. It also verified Auto language detection,
+the untranslated-quote mismatch notice, LTR dates, and the readable superseded
+procurement version. Reviewer approve/reject both passed;
 11 source-hash checkpoints were unchanged; no browser request escaped
 loopback. Three distinct role accounts were checked. Latest `make load-test`
 completed 100/100 requests at concurrency 3 with 0 errors and 0 permission
@@ -51,15 +54,18 @@ empty output. These measurements do not establish real-world OCR quality.
 
 ## Known gaps and reproduction
 
-Arabic check recall is 0.40, citation correctness is 40% on the check set,
-and false refusals remain. No live DIWAN/shared-folder connector exists.
+The prior-revision check set measured Arabic recall 0.40 and citation
+correctness 40%; it was not rerun after the UI/corpus correction. The latest
+tuning run still has only 44.19% strict citation correctness overall and five
+false answers. No live DIWAN/shared-folder connector exists.
 Docker reboot recovery and physically disconnected-network startup have not
 been verified. Surya is skipped, not passed. The system has not undergone
 institutional approval or production security review.
 
 Reproduce the measured suites with `make test`, `make eval`, `make eval-check`,
 `make load-test`, and `make browser-test`. The latest tuning measurement used
-commit `d502260`; `make test` and browser/load checks were repeated afterward.
+the current bilingual corpus and source code worktree; the check split remains
+the one-time result from `3953de9`.
 Start the local demo with `make demo`; the local seeded accounts use password
 `1234`: `cavt-staff`, `cavt-staff-two`, `cavt-reviewer`, and
 `cavt-load-observer`. Holdout v3 has not been supplied or run.

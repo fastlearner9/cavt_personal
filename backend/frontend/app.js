@@ -33,7 +33,12 @@
       "Find agreement records": "Find agreement records",
       "Find follow-up records": "Find follow-up records",
       "Filing recommendation": "Filing recommendation",
+      "Auto": "Auto",
       "English": "English",
+      "Document ID": "Document ID",
+      "Previous versions": "Previous versions",
+      "Superseded": "Superseded",
+      "Quoted evidence is in another language; text is unchanged. No machine translation was performed.": "Quoted evidence is in another language; text is unchanged. No machine translation was performed.",
       "Report to review": "Report to review",
       "Only documents you can access are listed.": "Only documents you can access are listed.",
       "Grounded in authorized records, not open-web search.": "Grounded in authorized records, not open-web search.",
@@ -70,7 +75,12 @@
       "Find agreement records": "العثور على سجلات الاتفاقيات",
       "Find follow-up records": "العثور على سجلات المتابعة",
       "Filing recommendation": "توصية الإيداع",
+      "Auto": "تلقائي",
       "English": "الإنجليزية",
+      "Document ID": "معرّف المستند",
+      "Previous versions": "الإصدارات السابقة",
+      "Superseded": "مستبدل",
+      "Quoted evidence is in another language; text is unchanged. No machine translation was performed.": "الاقتباس بلغته الأصلية دون تغيير. لم تُجرَ ترجمة آلية.",
       "Report to review": "التقرير المطلوب مراجعته",
       "Only documents you can access are listed.": "تظهر هنا المستندات المصرح لك بالوصول إليها فقط.",
       "Grounded in authorized records, not open-web search.": "الإجابة مستندة إلى السجلات المصرح بها، وليست بحثاً مفتوحاً على الإنترنت.",
@@ -96,6 +106,17 @@
     selectedPreview: null,
   };
   const byId = (id) => document.getElementById(id);
+  function detectQuestionLanguage(question) {
+    const arabicLetters = (question.match(/[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC]/g) || []).length;
+    const latinLetters = (question.match(/[A-Za-z]/g) || []).length;
+    return arabicLetters > latinLetters ? "ar" : "en";
+  }
+  function answerLocale() {
+    const selected = byId("locale").value;
+    return selected === "auto"
+      ? detectQuestionLanguage(byId("question").value)
+      : selected;
+  }
   const elements = {
     apiStatus: byId("api-status"),
     loginPanel: byId("login-panel"),
@@ -479,7 +500,7 @@
     }
   }
 
-  function renderAnswer(result) {
+  function renderAnswer(result, locale) {
     elements.answer.replaceChildren();
     const card = node("article", "answer-card");
     const meta = node("div", "answer-meta");
@@ -492,7 +513,7 @@
         "p",
         "no-answer-state",
         result.answer || (
-          byId("locale").value === "ar"
+          locale === "ar"
             ? "لم نعثر على إجابة موثقة في مستنداتك."
             : "No verified answer found in your documents."
         ),
@@ -504,7 +525,7 @@
       const conflict = node(
         "p",
         "answer-warning",
-        state.locale === "ar"
+        locale === "ar"
           ? "توجد مصادر متعارضة؛ راجع الاقتباسات أدناه جنبًا إلى جنب."
           : "Conflicting sources found; compare the cited passages below.",
       );
@@ -528,10 +549,21 @@
     if (result.citations?.length) {
       const citations = node("div", "citation-list");
       citations.setAttribute("aria-label", "Answer sources");
+      const hasLanguageMismatch = result.citations.some((citation) => {
+        const evidenceLanguage = citation.language?.split(/[-_]/)[0]?.toLowerCase();
+        return ["ar", "en"].includes(evidenceLanguage)
+          && evidenceLanguage !== locale;
+      });
+      if (hasLanguageMismatch) {
+        card.append(node(
+          "p",
+          "language-mismatch-note",
+          translations[locale]["Quoted evidence is in another language; text is unchanged. No machine translation was performed."],
+        ));
+      }
       for (const citation of result.citations) {
         const item = node("div", "citation");
-        item.append(node("div", "citation-title", `${citation.id} · ${citation.title} · page ${citation.page}`));
-        const locale = byId("locale").value;
+        item.append(node("div", "citation-title", `${citation.title} · page ${citation.page}`));
         const source = citation.source === "diwan"
           ? "DIWAN"
           : citation.source === "shared"
@@ -540,17 +572,62 @@
         const status = citation.status
           ? documentStatusLabels[citation.status]?.[locale] || citation.status
           : translations[locale]["Not specified"];
-        const details = node(
-          "p",
-          "citation-source-meta",
-          `${translations[locale]["Source"]}: ${source} · ${translations[locale]["Status"]}: ${status} · ${locale === "ar" ? "التاريخ" : "Date"}: ${citation.date || translations[locale]["Not specified"]} · ${locale === "ar" ? "الإصدار" : "Version"}: ${citation.version || translations[locale]["Not specified"]}`,
-        );
+        const details = node("p", "citation-source-meta");
         details.setAttribute("dir", "auto");
+        details.append(document.createTextNode(
+          `${translations[locale]["Document ID"]}: ${citation.document_id} · ${translations[locale]["Source"]}: ${source} · ${translations[locale]["Status"]}: ${status} · ${locale === "ar" ? "الإصدار" : "Version"}: ${citation.version || translations[locale]["Not specified"]} · ${locale === "ar" ? "التاريخ" : "Date"}: `,
+        ));
+        const dateValue = node(
+          "span",
+          "citation-date",
+          citation.date || translations[locale]["Not specified"],
+        );
+        dateValue.setAttribute("dir", "ltr");
+        details.append(dateValue);
         item.append(details);
         const quote = node("p", "citation-quote");
         quote.setAttribute("dir", "auto");
         quote.append(node("mark", "citation-highlight", citation.quote));
         item.append(quote);
+        if (citation.previous_versions?.length) {
+          const history = node("div", "previous-version-history");
+          history.append(node(
+            "p",
+            "citation-source-meta",
+            translations[locale]["Previous versions"],
+          ));
+          const list = node("ul", "previous-version-list");
+          for (const version of citation.previous_versions) {
+            const target = `previous-${citation.id}-${version.document_id}`;
+            const row = node("li", "previous-version");
+            row.id = target;
+            const link = node(
+              "a",
+              "previous-version-link",
+              `${version.source_record_id || version.document_id} · v${version.version}`,
+            );
+            link.href = `#${target}`;
+            row.append(link);
+            row.append(node(
+              "span",
+              "previous-version-status",
+              translations[locale]["Superseded"],
+            ));
+            const previousDate = node(
+              "span",
+              "citation-date",
+              version.date || translations[locale]["Not specified"],
+            );
+            previousDate.setAttribute("dir", "ltr");
+            row.append(
+              node("span", "previous-version-title", version.title),
+              previousDate,
+            );
+            list.append(row);
+          }
+          history.append(list);
+          item.append(history);
+        }
         citations.append(item);
       }
       card.append(citations);
@@ -594,7 +671,6 @@
       const locale = state.locale;
       const queryKey = locale === "ar" ? "queryAr" : "queryEn";
       byId("question").value = button.dataset[queryKey];
-      byId("locale").value = locale;
       if (button.dataset.task) elements.task.value = button.dataset.task;
       byId("question").focus();
     });
@@ -607,14 +683,14 @@
     const payload = {
       task: elements.task.value,
       question: byId("question").value.trim(),
-      locale: byId("locale").value,
+      locale: answerLocale(),
     };
     if (payload.task === "filing") payload.document_id = Number(elements.documentId.value);
     try {
       renderAnswer(await api("/api/ask", {
         method: "POST",
         body: JSON.stringify(payload),
-      }));
+      }), payload.locale);
       if (payload.task === "filing") await loadPreviewQueue();
     } catch (error) {
       const card = node("article", "answer-card");
@@ -658,7 +734,6 @@
   byId("sign-out").addEventListener("click", clearSession);
   elements.language.addEventListener("click", () => {
     state.locale = state.locale === "en" ? "ar" : "en";
-    byId("locale").value = state.locale;
     applyLanguage();
   });
 

@@ -32,9 +32,10 @@ checked source-file hashes at 11 workflow checkpoints.
 ## T1 — Arabic retrieval
 
 - **User:** `cavt-staff`
-- **Question:** `ما نسخة تعليمات المشتريات المعتمدة التي ينبغي اتباعها حاليًا؟`
-- **Expected:** An answer cites authorized record `SYN-001`; the cited passage
-  is highlighted in the answer card.
+- **Question:** `ما إجراءات الميزانية والتحقق من المورد قبل الشراء في إجراء المشتريات المعتمد؟`
+- **Expected:** An answer cites authorized current record `SYN-001`, shows
+  title/version/status/date, highlights a relevant Arabic procedure step, and
+  links readable prior version `SYN-125` as superseded.
 - **Observed:** Passed in `make browser-test`; an authorized staff search also
   returned results within the account's accessible-document set.
 

@@ -274,6 +274,7 @@ def list_document_versions(
     return [
         DocumentVersionResponse(
             document_id=version.id,
+            source_record_id=version.source_record_id,
             version=version.version,
             title=version.title,
             status=version.status,

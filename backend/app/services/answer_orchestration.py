@@ -23,6 +23,7 @@ from app.schemas import (
     AskRequest,
     AskResponse,
     AskWarning,
+    DocumentVersionResponse,
 )
 from app.services.document_search import (
     DocumentSearchResult,
@@ -222,7 +223,12 @@ class AnswerOrchestrationService:
                     "The answer adapter referenced evidence outside this request."
                 )
             citations.append(
-                self._citation(citation_id, item, selected_evidence.quote)
+                self._citation(
+                    citation_id,
+                    item,
+                    selected_evidence.quote,
+                    user_id=user_id,
+                )
             )
 
         items = [
@@ -400,11 +406,13 @@ class AnswerOrchestrationService:
             update={"claims": supported_claims, "answer": expected_answer}
         )
 
-    @staticmethod
     def _citation(
+        self,
         citation_id: str,
         item: HydratedEvidence,
         quote: str,
+        *,
+        user_id: int,
     ) -> AskCitation:
         document = item.document
         return AskCitation(
@@ -420,9 +428,46 @@ class AnswerOrchestrationService:
             ),
             status=document.status,
             date=document.date,
+            language=document.language,
             version=document.version,
             quote=quote,
+            previous_versions=self._readable_previous_versions(
+                item.document,
+                user_id=user_id,
+            ),
         )
+
+    def _readable_previous_versions(
+        self,
+        document: Document,
+        *,
+        user_id: int,
+    ) -> list[DocumentVersionResponse]:
+        previous_versions: list[DocumentVersionResponse] = []
+        seen_ids = {document.id}
+        previous_id = document.supersedes_document_id
+        while previous_id is not None and previous_id not in seen_ids:
+            seen_ids.add(previous_id)
+            previous = self._session.scalar(
+                select(Document).where(
+                    Document.id == previous_id,
+                    document_access_condition(user_id, "read"),
+                )
+            )
+            if previous is None:
+                break
+            previous_versions.append(
+                DocumentVersionResponse(
+                    document_id=previous.id,
+                    source_record_id=previous.source_record_id,
+                    version=previous.version,
+                    title=previous.title,
+                    status=previous.status,
+                    date=previous.date,
+                )
+            )
+            previous_id = previous.supersedes_document_id
+        return previous_versions
 
     @staticmethod
     def _normalized_text(text: str) -> str:

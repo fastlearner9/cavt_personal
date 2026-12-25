@@ -9,14 +9,14 @@
   failure to retrieve the expected source for H2-05, and neither side of the
   contradiction fully cited in H2-07/H2-08. Five expected abstentions returned
   answers. These are known functional failures.
-- The latest 70-question tuning run (`make eval`, code commit `d502260`)
-  measured recall@5 0.8286 overall (Arabic 0.6667, English 0.95),
-  strict citations 18/42, abstention 10/14, 4 false answers, 4 false
-  refusals, and leakage 0.
-- The separate 30-question check split was run once with `make eval-check`:
-  recall@5 0.60 overall (Arabic 0.40, English 1.0), strict citations 6/15,
-  abstention 6/6, 0 false answers, 5 false refusals, and leakage 0. No
-  tuning followed. See [`TEST_REPORT.md`](./TEST_REPORT.md).
+- The latest 70-question tuning run (`make eval`) measured recall@5 0.8286
+  overall (Arabic 0.6667, English 0.95), strict citations 19/43,
+  abstention 9/14, 5 false answers, 3 false refusals, and leakage 0.
+- The 30-question check split was run once on the prior code revision
+  `3953de9`: recall@5 0.60 overall (Arabic 0.40, English 1.0), strict
+  citations 6/15, abstention 6/6, 0 false answers, 5 false refusals, and
+  leakage 0. It was not rerun or tuned on after later UI/corpus corrections.
+  See [`TEST_REPORT.md`](./TEST_REPORT.md).
 - The legacy 60-question manifest fails its audit and is not the active
   evaluation dataset. It has known permission, category, language, and scan
   evidence inconsistencies; expected answers were not changed.
