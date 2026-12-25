@@ -3,7 +3,7 @@ from pydantic import BaseModel, SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import create_access_token
+from app.auth import create_access_token, get_current_user
 from app.database import get_db
 from app.models import User
 from app.security import verify_password
@@ -20,6 +20,23 @@ class LoginRequest(BaseModel):
 class AccessTokenResponse(BaseModel):
     access_token: str
     token_type: str
+    username: str
+    roles: list[str]
+
+
+class CurrentUserResponse(BaseModel):
+    username: str
+    roles: list[str]
+
+
+@router.get("/me", response_model=CurrentUserResponse)
+def current_user_profile(
+    user: User = Depends(get_current_user),
+) -> CurrentUserResponse:
+    return CurrentUserResponse(
+        username=user.username,
+        roles=sorted(role.name for role in user.roles),
+    )
 
 
 @router.post("/login", response_model=AccessTokenResponse)
@@ -45,4 +62,6 @@ def login(
     return AccessTokenResponse(
         access_token=create_access_token(user.id),
         token_type="bearer",
+        username=user.username,
+        roles=sorted(role.name for role in user.roles),
     )

@@ -114,8 +114,17 @@ def test_login_returns_signed_token_and_current_user(
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"access_token", "token_type"}
+    assert set(body) == {"access_token", "token_type", "username", "roles"}
     assert body["token_type"] == "bearer"
+    assert body["username"] == "alice"
+    assert body["roles"] == []
+
+    profile_response = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {body['access_token']}"},
+    )
+    assert profile_response.status_code == 200
+    assert profile_response.json() == {"username": "alice", "roles": []}
 
     claims = jwt.decode(
         body["access_token"],

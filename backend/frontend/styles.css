@@ -85,9 +85,13 @@ input::placeholder, textarea::placeholder { color: #a4afbf; }
 .workspace-bar { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 15px; }
 .workspace-bar > div:first-child { display: grid; gap: 4px; }
 .workspace-bar strong { font-size: 13px; }
+.role-badge { width: fit-content; padding: 3px 7px; border-radius: 20px; color: #53658a; background: #edf2fb; font-size: 9px; font-weight: 700; }
 .workspace-actions { display: flex; gap: 8px; }
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(285px, .85fr); gap: 16px; align-items: start; }
 .ask-panel { padding: 24px; }
+.example-questions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 16px; }
+.example-question { min-height: 34px; padding: 7px 9px; border: 1px solid #e6ebf4; border-radius: 8px; color: #526484; text-align: left; background: #fbfcfe; font-size: 10px; cursor: pointer; }
+.example-question:hover { border-color: #b7c8fa; color: #3654a0; background: #f7f9ff; }
 .ask-panel form { display: grid; gap: 16px; margin-top: 22px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .field-help { color: #8793a7; font-size: 10px; font-weight: 400; }
@@ -109,6 +113,8 @@ input::placeholder, textarea::placeholder { color: #a4afbf; }
 .answer-card { padding: 17px; border: 1px solid #dfe7f7; border-radius: 11px; background: #f9fbff; }
 .answer-meta { display: flex; align-items: center; justify-content: space-between; color: #77859b; font-size: 10px; }
 .answer-state { padding: 4px 7px; border-radius: 20px; color: #3563d5; background: #eaf0ff; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.answer-state[data-state="conflict"] { color: #895b20; background: #fff1d6; }
+.answer-state[data-state="error"] { color: #9c3d45; background: #fff2f1; }
 .answer-text { margin: 12px 0; color: #34425a; font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .no-answer-state { margin: 12px 0 0; padding: 11px 12px; border: 1px solid #f0dfb8; border-radius: 8px; color: #75551b; background: #fff9eb; font-size: 12px; line-height: 1.65; }
 .citation-list { display: grid; gap: 8px; margin-top: 13px; }
@@ -143,6 +149,7 @@ input::placeholder, textarea::placeholder { color: #a4afbf; }
 @media (max-width: 560px) {
   .login-panel, .ask-panel { padding: 20px 17px; }
   .login-form, .form-row, .side-column { grid-template-columns: 1fr; }
+  .example-questions { grid-template-columns: 1fr; }
   .workspace-bar { align-items: flex-start; }
   .workspace-actions { flex-direction: column; }
   .submit-row { align-items: flex-end; }

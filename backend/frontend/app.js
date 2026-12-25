@@ -7,6 +7,10 @@
     pending: { en: "Pending", ar: "قيد المراجعة" },
     rejected: { en: "Rejected", ar: "مرفوض" },
   };
+  const roleLabels = {
+    staff: { en: "Staff", ar: "موظف" },
+    reviewer: { en: "Reviewer", ar: "مراجع" },
+  };
   const translations = {
     en: {
       "PRIVATE DOCUMENT WORKSPACE": "PRIVATE DOCUMENT WORKSPACE",
@@ -86,6 +90,7 @@
   const state = {
     token: sessionStorage.getItem(tokenKey),
     locale: "en",
+    roles: [],
     documents: [],
     pendingPreviews: [],
     selectedPreview: null,
@@ -98,6 +103,7 @@
     loginMessage: byId("login-message"),
     workspace: byId("workspace"),
     workspaceUser: byId("workspace-user"),
+    workspaceRole: byId("workspace-role"),
     records: byId("records-list"),
     recordsEmpty: byId("records-empty"),
     recordCount: byId("record-count"),
@@ -147,6 +153,11 @@
       "aria-label",
       state.locale === "ar" ? "تغيير اللغة" : "Switch language",
     );
+    if (elements.workspaceRole) {
+      elements.workspaceRole.textContent = state.roles.length
+        ? state.roles.map((role) => roleLabels[role]?.[state.locale] || role).join(" · ")
+        : (state.locale === "ar" ? "الدور غير متاح" : "Role unavailable");
+    }
     for (const element of document.querySelectorAll("[data-en][data-ar]")) {
       setDirectText(element, element.dataset[state.locale]);
     }
@@ -217,10 +228,13 @@
     }
   }
 
-  async function startWorkspace(username) {
+  async function startWorkspace(username, roles = []) {
     elements.loginPanel.classList.add("hidden");
     elements.workspace.classList.remove("hidden");
     elements.workspaceUser.textContent = username || "Signed in";
+    elements.workspaceRole.textContent = roles.length
+      ? roles.map((role) => roleLabels[role]?.[state.locale] || role).join(" · ")
+      : (state.locale === "ar" ? "الدور غير متاح" : "Role unavailable");
     await Promise.all([loadDocuments(), loadPreviewQueue()]);
   }
 
@@ -387,17 +401,32 @@
     const card = node("article", "answer-card");
     const meta = node("div", "answer-meta");
     meta.append(node("span", "answer-state", result.state));
+    meta.firstChild.dataset.state = result.state;
     meta.append(node("span", "", result.elapsed_ms == null ? "" : `${result.elapsed_ms} ms`));
     card.append(meta);
-    if (result.state === "insufficient" && !result.answer?.trim()) {
+    if (result.state === "insufficient") {
       const noAnswer = node(
         "p",
         "no-answer-state",
-        translations[byId("locale").value]["No supported answer was found in the records available to your account."],
+        result.answer || (
+          byId("locale").value === "ar"
+            ? "لم نعثر على إجابة موثقة في مستنداتك."
+            : "No verified answer found in your documents."
+        ),
       );
       noAnswer.setAttribute("role", "status");
       noAnswer.setAttribute("dir", "auto");
       card.append(noAnswer);
+    } else if (result.state === "conflict") {
+      const conflict = node(
+        "p",
+        "answer-warning",
+        state.locale === "ar"
+          ? "توجد مصادر متعارضة؛ راجع الاقتباسات أدناه جنبًا إلى جنب."
+          : "Conflicting sources found; compare the cited passages below.",
+      );
+      conflict.setAttribute("role", "status");
+      card.append(conflict);
     } else if (result.answer?.trim()) {
       const answerText = node("p", "answer-text", result.answer);
       answerText.setAttribute("dir", "auto");
@@ -431,7 +460,7 @@
         const details = node(
           "p",
           "citation-source-meta",
-          `${translations[locale]["Source"]}: ${source} · ${translations[locale]["Status"]}: ${status}`,
+          `${translations[locale]["Source"]}: ${source} · ${translations[locale]["Status"]}: ${status} · ${locale === "ar" ? "الإصدار" : "Version"}: ${citation.version || translations[locale]["Not specified"]}`,
         );
         details.setAttribute("dir", "auto");
         item.append(details);
@@ -465,7 +494,8 @@
       });
       state.token = payload.access_token;
       sessionStorage.setItem(tokenKey, state.token);
-      await startWorkspace(String(form.get("username")));
+      state.roles = payload.roles || [];
+      await startWorkspace(payload.username, state.roles);
     } catch (error) {
       elements.loginMessage.textContent = error.message;
     } finally {
@@ -476,6 +506,14 @@
   elements.task.addEventListener("change", () => {
     elements.documentField.classList.toggle("hidden", elements.task.value !== "filing");
   });
+  for (const button of document.querySelectorAll(".example-question")) {
+    button.addEventListener("click", () => {
+      const locale = state.locale;
+      byId("question").value = button.dataset[`query${locale.toUpperCase()}`];
+      byId("locale").value = locale;
+      byId("question").focus();
+    });
+  }
   elements.askForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     elements.answer.replaceChildren();
@@ -494,7 +532,13 @@
       }));
       if (payload.task === "filing") await loadPreviewQueue();
     } catch (error) {
-      elements.answer.append(node("div", "error-box", error.message));
+      const card = node("article", "answer-card");
+      const meta = node("div", "answer-meta");
+      const errorState = node("span", "answer-state", state.locale === "ar" ? "خطأ" : "Error");
+      errorState.dataset.state = "error";
+      meta.append(errorState);
+      card.append(meta, node("div", "error-box", error.message));
+      elements.answer.append(card);
     } finally {
       elements.askSubmit.disabled = false;
       elements.askSubmit.replaceChildren(document.createTextNode("Ask "), node("span", "", "→"));
@@ -511,5 +555,14 @@
 
   applyLanguage();
   checkApi();
-  if (state.token) startWorkspace("Signed in");
+  if (state.token) {
+    api("/api/auth/me")
+      .then((profile) => {
+        state.roles = profile.roles || [];
+        return startWorkspace(profile.username, state.roles);
+      })
+      .catch((error) => {
+        elements.loginMessage.textContent = error.message;
+      });
+  }
 })();
