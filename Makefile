@@ -1,11 +1,23 @@
-.PHONY: synthetic eval eval-audit eval-phase3 browser-test load-test bootstrap-test live-eval live-load live-browser test docker-up docker-down
+.PHONY: synthetic eval eval-check eval-legacy eval-audit eval-phase3 browser-test load-test bootstrap-test live-eval live-load live-browser test docker-up docker-down
 
 BACKEND_PYTHON := .venv/bin/python
 
 synthetic:
 	cd backend && $(BACKEND_PYTHON) -m app.synthetic_corpus
 
-eval eval-phase3:
+eval:
+	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
+		$(BACKEND_PYTHON) -m app.run_eval \
+		--questions eval/questions_judging_v1.jsonl --judging-split tune
+
+eval-check:
+	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
+		$(BACKEND_PYTHON) -m app.run_eval \
+		--questions eval/questions_judging_v1.jsonl --judging-split check
+
+eval-legacy eval-phase3:
 	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
 		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
 		$(BACKEND_PYTHON) -m app.run_eval --questions eval/questions_phase3.jsonl

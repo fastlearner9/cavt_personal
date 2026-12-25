@@ -21,7 +21,11 @@ from sqlalchemy.engine import make_url
 from app.config import BACKEND_DIR, settings
 from app.database import get_engine, get_session_factory
 from app.eval_audit import audit
-from app.eval_manifest import audit_phase3_questions, load_questions
+from app.eval_manifest import (
+    audit_judging_questions,
+    audit_phase3_questions,
+    load_questions,
+)
 from app.holdout_evaluate import (
     audit_holdout_references,
     load_holdout_questions,
@@ -162,6 +166,7 @@ def run(
     browser_smoke: bool = False,
     load_test: bool = False,
     bootstrap_test: bool = False,
+    judging_split: str | None = None,
 ) -> dict:
     modes = (browser_smoke, load_test, bootstrap_test)
     if questions_path is not None and holdout_path is not None:
@@ -172,6 +177,10 @@ def run(
         raise ValueError(
             "Smoke-test modes and a question manifest cannot be combined."
         )
+    if judging_split not in {None, "tune", "check"}:
+        raise ValueError("Judging split must be either 'tune' or 'check'.")
+    if judging_split is not None and questions_path is None:
+        raise ValueError("A judging split requires a question manifest.")
     questions = None
     holdout_questions = None
     question_audit = None
@@ -184,12 +193,22 @@ def run(
         question_audit = audit()
     else:
         questions = load_questions(questions_path)
-        question_audit = audit_phase3_questions(questions)
+        if judging_split is None:
+            question_audit = audit_phase3_questions(questions)
+        else:
+            question_audit = audit_judging_questions(questions)
         if not question_audit["passed"]:
             raise RuntimeError(
-                f"Phase 3 question manifest audit failed: "
+                f"Question manifest audit failed: "
                 f"{question_audit['errors']}"
             )
+        if judging_split is not None:
+            check_set = judging_split == "check"
+            questions = [
+                question
+                for question in questions
+                if question["held_out"] is check_set
+            ]
     if os.environ.get("HF_HUB_OFFLINE") != "1":
         raise RuntimeError("Evaluation requires HF_HUB_OFFLINE=1.")
 
@@ -317,6 +336,8 @@ def run(
         result["holdout_reference_audit"] = holdout_reference_audit
     if not any(modes) and questions_path is not None:
         result["question_audit"] = question_audit
+        if judging_split is not None and "evaluation" in result:
+            result["evaluation"]["judging_split"] = judging_split
     elif not any(modes) and holdout_path is None:
         result["legacy_manifest_audit"] = question_audit
     return result
@@ -329,6 +350,7 @@ if __name__ == "__main__":
     parser.add_argument("--browser-smoke", action="store_true")
     parser.add_argument("--load-test", action="store_true")
     parser.add_argument("--bootstrap-test", action="store_true")
+    parser.add_argument("--judging-split", choices=("tune", "check"))
     arguments = parser.parse_args()
     print(
         json.dumps(
@@ -338,6 +360,7 @@ if __name__ == "__main__":
                 browser_smoke=arguments.browser_smoke,
                 load_test=arguments.load_test,
                 bootstrap_test=arguments.bootstrap_test,
+                judging_split=arguments.judging_split,
             ),
             ensure_ascii=False,
         )

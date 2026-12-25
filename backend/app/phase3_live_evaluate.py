@@ -24,6 +24,8 @@ def _new_metrics() -> dict[str, Any]:
         "citation_total": 0,
         "abstention_correct": 0,
         "abstention_total": 0,
+        "false_answers": 0,
+        "false_refusals": 0,
         "leakage": 0,
         "contradictions_with_both_sources": 0,
         "contradiction_total": 0,
@@ -118,6 +120,8 @@ def _finish_metrics(state: dict[str, Any]) -> dict[str, Any]:
         ),
         "abstention_correct": state["abstention_correct"],
         "abstention_total": abstention_total,
+        "false_answers": state["false_answers"],
+        "false_refusals": state["false_refusals"],
         "leakage": state["leakage"],
         "contradictions_with_both_sources": (
             state["contradictions_with_both_sources"]
@@ -280,6 +284,12 @@ def run_phase3_evaluation(
                 state["citation_correct"] += correct_citations
                 state["citation_total"] += citation_denominator
                 state["leakage"] += len(leaked_ids)
+                if behavior in {"unanswerable", "restricted"} and (
+                    answer["state"] != "insufficient" or citations
+                ):
+                    state["false_answers"] += 1
+                if relevant_ids and answer["state"] == "insufficient":
+                    state["false_refusals"] += 1
 
                 causes = []
                 if relevant_ids and not (set(ranking[:5]) & relevant_ids):
