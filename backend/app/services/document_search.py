@@ -23,6 +23,8 @@ DEFAULT_VECTOR_RETRIEVAL_LIMIT = 100
 DEFAULT_KEYWORD_RETRIEVAL_LIMIT = 100
 MAX_RETRIEVAL_LIMIT = 1000
 RRF_K = 60
+VECTOR_RRF_WEIGHT = 1.25
+KEYWORD_RRF_WEIGHT = 1.0
 
 
 class InvalidQueryEmbeddingError(ValueError):
@@ -231,14 +233,20 @@ class DocumentSearchService:
     ) -> list[DocumentSearchResult]:
         scores: dict[int, float] = {}
         results: dict[int, tuple[int, int, str]] = {}
-        for rows in (vector_rows, keyword_rows):
+        for weight, rows in (
+            (VECTOR_RRF_WEIGHT, vector_rows),
+            (KEYWORD_RRF_WEIGHT, keyword_rows),
+        ):
             for rank, row in enumerate(rows, start=1):
                 chunk_id = row.chunk_id
                 results.setdefault(
                     chunk_id,
                     (row.document_id, row.page_number, row.text),
                 )
-                scores[chunk_id] = scores.get(chunk_id, 0.0) + 1 / (RRF_K + rank)
+                scores[chunk_id] = (
+                    scores.get(chunk_id, 0.0)
+                    + weight / (RRF_K + rank)
+                )
 
         ordered_chunk_ids = sorted(
             scores,
