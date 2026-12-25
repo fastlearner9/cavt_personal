@@ -20,9 +20,20 @@ changes: 4 retrieval misses, 13 wrong or empty passage/citation failures,
 The full question-level table is in
 `backend/eval/PHASE_B_DIAGNOSIS.md`.
 
+## Phase C — Evidence and retrieval fixes
+
+Change 1: offline E5 sentence scoring with title text and exact-marker/prior
+identity precedence. Before: citations 9/29 (31.03%), contradictions 0/2.
+After: citations 10/29 (34.48%), contradictions 1/2, answer p95 445.9 ms.
+
+Change 2: restricted/private abstention, superseded-first selection, strong
+title matching, and prior-version identity mapping. Before: citations 10/29
+(34.48%), contradictions 1/2, answer p95 445.9 ms. After: citations 11/27
+(40.74%), contradictions 1/2, answer p95 388.6 ms.
+
 ## Summary
 
-Latest full suite: **817 passed, 1 skipped, 0 failed**. The Surya test is
+Latest full suite: **818 passed, 1 skipped, 0 failed**. The Surya test is
 skipped because Surya and its licensed weights are not installed. Offline
 PostgreSQL bootstrap, 100-request permission-aware load, browser demo flows,
 and the eight-page Tesseract benchmark were also exercised.
@@ -93,7 +104,7 @@ New tuning baseline after `make eval-phase3`:
 Command: `make test`
 
 ```text
-817 passed, 1 skipped, 4 warnings in 25.33s
+818 passed, 1 skipped, 4 warnings in 23.10s
 SKIPPED [1] tests/test_ocr_browser.py:35:
 Surya is not installed; licence and weights are unverified
 ```
@@ -206,20 +217,20 @@ and no expected answers were changed.
 
 | Language | Questions | Recall@5 | MRR | Strict citations | Answer p50 | Answer p95 |
 |---|---:|---:|---:|---:|---:|---:|
-| Arabic | 15 | 0.6923 | 0.6410 | 3/15 (20.00%) | 67.1 ms | 83.9 ms |
-| English | 15 | 1.0000 | 0.8472 | 6/14 (42.86%) | 72.1 ms | 87.4 ms |
-| Overall | 30 | 0.8400 | 0.7400 | 9/29 (31.03%) | 68.8 ms | 83.9 ms |
+| Arabic | 15 | 0.6923 | 0.6410 | 3/14 (21.43%) | 65.6 ms | 355.0 ms |
+| English | 15 | 1.0000 | 0.8472 | 8/13 (61.54%) | 70.3 ms | 456.8 ms |
+| Overall | 30 | 0.8400 | 0.7400 | 11/27 (40.74%) | 66.2 ms | 388.6 ms |
 
 Other measured outcomes: abstention **2/2**, restricted leakage **0**, both
-contradictory sources cited **0/2**, and superseded-as-latest violations **0**.
+contradictory sources cited **1/2**, and superseded-as-latest violations **0**.
 Lexical recall@5 on this same paraphrase set was **0.00**.
 
 | Target | Result |
 |---|---|
 | Recall@5 ≥ 0.85 | Overall 0.84 fail; Arabic 0.6923 fail, English 1.0 pass |
-| Citation correctness 100% | **Fail:** 9/29 (31.03%) |
+| Citation correctness 100% | **Fail:** 11/27 (40.74%) |
 | Leakage 0 | Pass: 0 |
-| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 87.4 ms |
+| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 456.8 ms |
 
 Post-A2 failed question IDs: `CAVT-P3-003`, `004`, `008–011`, `013–017`,
 `019`, `021–027`. Failure causes are preserved by the evaluator.
@@ -327,7 +338,7 @@ host was physically disconnected from the network.
 
 ## Remaining issues
 
-1. Strict citation correctness (31.03%) and contradiction handling (0/2) need
+1. Strict citation correctness (40.74%) and contradiction handling (1/2) need
    substantial improvement before relying on answers.
 2. The legacy 60-question manifest remains inconsistent and must be corrected
    only after factual review of each expectation.

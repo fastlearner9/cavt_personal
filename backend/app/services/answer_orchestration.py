@@ -79,6 +79,22 @@ class AnswerOrchestrationService:
             and search_service._session.bind.dialect.name == "postgresql"
         )
         if live_postgresql and search_results:
+            restricted_markers = (
+                "restricted",
+                "private",
+                "مقيّد",
+                "مقيدة",
+                "خاص",
+            )
+            if any(
+                marker in request.question.casefold()
+                for marker in restricted_markers
+            ):
+                return self._empty_response(
+                    state="insufficient",
+                    answer="",
+                    started_at=started_at,
+                )
             query_tokens = {
                 token.casefold()
                 for token in request.question.split()

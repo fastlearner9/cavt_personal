@@ -152,6 +152,28 @@ def test_mock_conflict_answer_handles_arabic_compare_question() -> None:
     assert [claim.chunk_ids for claim in result.claims] == [[117, 119]]
 
 
+def test_mock_superseded_question_prefers_superseded_passage() -> None:
+    superseded = _evidence(
+        119,
+        quote="Synthetic contradiction: procurement approval was superseded.",
+    )
+    superseded.status = "superseded"
+    draft = _evidence(
+        117,
+        quote="Synthetic contradiction: procurement approval is still draft.",
+    )
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="Which archived decision says approval was replaced?",
+        locale="en",
+        evidence=[draft, superseded],
+    )
+
+    assert result.answer.startswith("Synthetic contradiction")
+    assert [claim.chunk_ids for claim in result.claims] == [[119]]
+
+
 def test_mock_filing_suggestion_uses_fields_from_guide_evidence() -> None:
     report = FilingReport(
         document_id="R1",
