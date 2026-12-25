@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from uuid import uuid4
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -25,6 +26,20 @@ def seed() -> dict:
         raise RuntimeError("PostgreSQL seed refuses DEMO_MODE=true.")
     engine = get_engine()
     records = generate()
+    logical_document_ids = {
+        record["external_id"]: uuid4()
+        for record in records
+    }
+    for record in records:
+        supersedes_id = record.get("supersedes_id")
+        if supersedes_id:
+            if supersedes_id not in logical_document_ids:
+                raise ValueError(
+                    f"Unknown superseded synthetic record: {supersedes_id}"
+                )
+            logical_document_ids[record["external_id"]] = (
+                logical_document_ids[supersedes_id]
+            )
     baseline_users = {"cavt-staff", "cavt-reviewer"}
     restricted_ids = [
         record["external_id"]
@@ -125,6 +140,7 @@ def seed() -> dict:
         embeddings = adapter.embed_passages(passages)
 
         created = 0
+        documents_by_external_id: dict[str, Document] = {}
         for record, embedding in zip(records, embeddings):
             existing = session.scalar(
                 select(Document).where(
@@ -151,6 +167,9 @@ def seed() -> dict:
                 status=record["status"],
                 date=record_date,
                 kind=record["doc_type"],
+                logical_document_id=logical_document_ids[
+                    record["external_id"]
+                ],
                 title=record["title"],
                 document_type=record["doc_type"],
                 owner_id=staff.id,
@@ -165,6 +184,7 @@ def seed() -> dict:
             )
             session.add(document)
             session.flush()
+            documents_by_external_id[record["external_id"]] = document
 
             session.add(
                 DocumentPage(
@@ -244,6 +264,20 @@ def seed() -> dict:
                         )
                     )
             created += 1
+
+        for record in records:
+            supersedes_id = record.get("supersedes_id")
+            if not supersedes_id:
+                continue
+            current_document = documents_by_external_id.get(
+                record["external_id"]
+            )
+            superseded_document = documents_by_external_id.get(supersedes_id)
+            if current_document is None or superseded_document is None:
+                raise ValueError(
+                    "Synthetic version history is missing a linked document."
+                )
+            current_document.supersedes_document_id = superseded_document.id
 
         observer_document = session.scalar(
             select(Document).where(Document.source_record_id == "SYN-001")

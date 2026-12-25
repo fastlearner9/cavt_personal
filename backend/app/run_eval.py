@@ -29,6 +29,7 @@ from app.holdout_evaluate import (
 )
 from app.live_evaluate import run_live
 from app.postgres_seed import seed
+from app.synthetic_corpus import generate
 
 
 HOST = "127.0.0.1"
@@ -227,7 +228,7 @@ def run(
                 raise RuntimeError(f"Repeated bootstrap was not idempotent: {second_boot}")
             seed_result = first_boot["seed"]
             if (
-                seed_result["documents"] != 120
+                seed_result["documents"] != len(generate())
                 or seed_result["restricted_documents"] != 15
             ):
                 raise RuntimeError(f"Bootstrap corpus counts are incorrect: {seed_result}")

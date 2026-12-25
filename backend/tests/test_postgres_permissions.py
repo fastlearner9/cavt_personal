@@ -361,6 +361,24 @@ def test_load_observer_seed_account_has_only_its_sample_document(
     assert allowed_ids == {"SYN-001"}
 
 
+def test_seed_links_current_procurement_procedure_to_its_prior_version(
+    permission_context: PermissionContext,
+) -> None:
+    with permission_context.session_factory() as session:
+        current = session.scalar(
+            select(Document).where(Document.source_record_id == "SYN-001")
+        )
+        previous = session.scalar(
+            select(Document).where(Document.source_record_id == "SYN-125")
+        )
+
+    assert current is not None
+    assert previous is not None
+    assert current.supersedes_document_id == previous.id
+    assert current.logical_document_id == previous.logical_document_id
+    assert previous.status == "superseded"
+
+
 def _headers(user_id: int) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(user_id)}"}
 

@@ -44,7 +44,7 @@ def generate() -> list[dict]:
             "doc_type": kind,
             "status": status,
             "version": version,
-            "supersedes_id": f"SYN-{i - 3:03d}" if i >= 3 and i % 3 == 0 else None,
+            "supersedes_id": None,
             "department": department,
             "partner": partner,
             "date": record_date.isoformat(),
@@ -215,6 +215,165 @@ def generate() -> list[dict]:
                 f"Owner is the {department} team. Review date "
                 f"{2026 + index % 3}-{1 + index % 9:02d}-15."
             )
+
+    records[0]["supersedes_id"] = "SYN-125"
+    records.extend(
+        [
+            {
+                "source": "shared",
+                "external_id": "SYN-121",
+                "title": "Partner Delta service agreement",
+                "body": (
+                    "SYNTHETIC agreement signed 2026-04-04 by the Programs "
+                    "Office and Partner Delta. The parties agreed to quarterly "
+                    "service summaries due by the fifth business day after each "
+                    "quarter, a ten-business-day review period, and joint "
+                    "written sign-off for changes. The Programs Office owns "
+                    "the schedule."
+                ),
+                "language": "en",
+                "doc_type": "agreement",
+                "status": "active",
+                "version": "1",
+                "supersedes_id": None,
+                "department": "Programs",
+                "partner": "Partner Delta",
+                "date": "2026-04-04",
+                "reply_required": False,
+                "due_date": None,
+                "replied_by_id": None,
+                "acl": {
+                    "users": ["cavt-staff", "cavt-reviewer"],
+                    "roles": [],
+                },
+                "content_hash": "sha256-synthetic-121",
+                "locator": "synthetic/page/1",
+                "synthetic": True,
+            },
+            {
+                "source": "diwan",
+                "external_id": "SYN-122",
+                "title": "Partner Delta review meeting minutes",
+                "body": (
+                    "SYNTHETIC meeting minutes dated 2026-04-18. Partner Delta "
+                    "and the Programs Office confirmed quarterly service "
+                    "summaries, a ten-business-day review window, and written "
+                    "approval by both parties before changing the schedule. "
+                    "Mariam Nasser will circulate the next review calendar by "
+                    "2026-04-25. محضر اجتماع اصطناعي بتاريخ 2026-04-18: اتفق "
+                    "الطرفان على ملخصات خدمة ربع سنوية ومهلة مراجعة عشرة أيام "
+                    "عمل، وعلى توثيق التغييرات خطيًا."
+                ),
+                "language": "ar",
+                "doc_type": "meeting_minutes",
+                "status": "approved",
+                "version": "1",
+                "supersedes_id": None,
+                "department": "Programs",
+                "partner": "Partner Delta",
+                "date": "2026-04-18",
+                "reply_required": False,
+                "due_date": None,
+                "replied_by_id": None,
+                "acl": {
+                    "users": ["cavt-staff", "cavt-reviewer"],
+                    "roles": [],
+                },
+                "content_hash": "sha256-synthetic-122",
+                "locator": "synthetic/page/2",
+                "synthetic": True,
+            },
+            {
+                "source": "shared",
+                "external_id": "SYN-123",
+                "title": "Partner Delta correspondence confirming calendar",
+                "body": (
+                    "SYNTHETIC correspondence dated 2026-04-22. Partner Delta "
+                    "confirmed receipt of the 2026 review calendar and accepted "
+                    "the quarterly reporting dates. This message does not amend "
+                    "the signed agreement. The Programs Office filed the "
+                    "confirmation for the next review."
+                ),
+                "language": "en",
+                "doc_type": "correspondence",
+                "status": "active",
+                "version": "1",
+                "supersedes_id": None,
+                "department": "Programs",
+                "partner": "Partner Delta",
+                "date": "2026-04-22",
+                "reply_required": False,
+                "due_date": None,
+                "replied_by_id": None,
+                "acl": {
+                    "users": ["cavt-staff", "cavt-reviewer"],
+                    "roles": [],
+                },
+                "content_hash": "sha256-synthetic-123",
+                "locator": "synthetic/page/3",
+                "synthetic": True,
+            },
+            {
+                "source": "diwan",
+                "external_id": "SYN-124",
+                "title": "Facilities correspondence with uncertain response status",
+                "body": (
+                    "مراسلة اصطناعية بتاريخ 2026-07-08 من فريق المرافق إلى "
+                    "وحدة النقل بشأن تصريح دخول مركبة الصيانة. الرد مطلوب قبل "
+                    "2026-07-15، ولا يظهر في السجل رد مرتبط أو تأكيد للإغلاق؛ "
+                    "حالة المتابعة غير مؤكدة."
+                ),
+                "language": "ar",
+                "doc_type": "correspondence",
+                "status": "unknown",
+                "version": "1",
+                "supersedes_id": None,
+                "department": "Facilities",
+                "partner": None,
+                "date": "2026-07-08",
+                "reply_required": True,
+                "due_date": "2026-07-15",
+                "replied_by_id": None,
+                "acl": {
+                    "users": ["cavt-staff", "cavt-reviewer"],
+                    "roles": [],
+                },
+                "content_hash": "sha256-synthetic-124",
+                "locator": "synthetic/page/4",
+                "synthetic": True,
+            },
+            {
+                "source": "diwan",
+                "external_id": "SYN-125",
+                "title": "Superseded procurement procedure version 2",
+                "body": (
+                    "SYNTHETIC superseded procurement procedure, version 2, "
+                    "dated 2025-11-18. It required supplier identity checks and "
+                    "filing the completed record with the Records Office. "
+                    "Version 3 replaced this procedure; version 2 is not the "
+                    "current procedure."
+                ),
+                "language": "en",
+                "doc_type": "procedure",
+                "status": "superseded",
+                "version": "2",
+                "supersedes_id": None,
+                "department": "Procurement",
+                "partner": None,
+                "date": "2025-11-18",
+                "reply_required": False,
+                "due_date": None,
+                "replied_by_id": None,
+                "acl": {
+                    "users": ["cavt-staff", "cavt-reviewer"],
+                    "roles": [],
+                },
+                "content_hash": "sha256-synthetic-125",
+                "locator": "synthetic/page/5",
+                "synthetic": True,
+            },
+        ]
+    )
 
     return records
 

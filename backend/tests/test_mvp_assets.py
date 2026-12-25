@@ -10,9 +10,9 @@ import tempfile
 from pathlib import Path
 
 
-def test_synthetic_corpus_has_120_records_and_required_safety_fixture() -> None:
+def test_synthetic_corpus_has_required_safety_and_source_records() -> None:
     records = generate()
-    assert len(records) >= 120
+    assert len(records) >= 125
     assert sum(record["language"] == "ar" for record in records) >= 40
     assert len({record["source"] for record in records}) == 2
     assert any(record["reply_required"] for record in records)
@@ -30,6 +30,20 @@ def test_synthetic_corpus_has_120_records_and_required_safety_fixture() -> None:
         for record in restricted
     ) == 5
     assert records[118]["synthetic"] is True
+
+
+def test_corpus_supports_partner_history_uncertain_followup_and_versions() -> None:
+    records = {record["external_id"]: record for record in generate()}
+
+    assert "quarterly service summaries" in records["SYN-121"]["body"]
+    assert "2026-04-18" in records["SYN-122"]["body"]
+    assert "2026-04-22" in records["SYN-123"]["body"]
+    assert records["SYN-124"]["status"] == "unknown"
+    assert records["SYN-124"]["reply_required"] is True
+    assert records["SYN-124"]["due_date"] == "2026-07-15"
+    assert records["SYN-001"]["supersedes_id"] == "SYN-125"
+    assert records["SYN-125"]["status"] == "superseded"
+    assert records["SYN-125"]["version"] == "2"
 
 
 def test_phase_a2_metadata_and_protected_record_regression() -> None:
