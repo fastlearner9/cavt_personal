@@ -41,6 +41,12 @@ Change 4: RRF vector weight changed from 1.0 to 1.25. Before: overall recall
 citations 11/27, answer p95 460.6 ms. It did not improve the measured tuning
 metrics and will be monitored rather than presented as an improvement.
 
+## Phase D — Holdout checkpoint
+
+The external file `backend/eval/holdout_v2.jsonl` is absent. No holdout
+questions or expectations have been created or tuned. The final holdout run
+will start only after the user supplies that file.
+
 ## Summary
 
 Latest full suite: **818 passed, 1 skipped, 0 failed**. The Surya test is
