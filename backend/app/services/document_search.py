@@ -1,10 +1,11 @@
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
 from typing import Protocol
 
-from sqlalchemy import func, literal_column, or_, select
+from sqlalchemy import func, literal, literal_column, or_, select
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
@@ -25,6 +26,10 @@ MAX_RETRIEVAL_LIMIT = 1000
 RRF_K = 60
 VECTOR_RRF_WEIGHT = 1.25
 KEYWORD_RRF_WEIGHT = 1.0
+DOCUMENT_REFERENCE_PATTERN = re.compile(
+    r"\b[A-Z][A-Z0-9]{0,15}-\d{1,8}(?:-[A-Z0-9]+)*\b",
+    re.IGNORECASE,
+)
 
 
 class InvalidQueryEmbeddingError(ValueError):
@@ -206,6 +211,16 @@ class DocumentSearchService:
                 query_vector = func.plainto_tsquery(config, query_variant)
                 matches.append(document_vector.op("@@")(query_vector))
                 ranks.append(func.ts_rank_cd(document_vector, query_vector))
+        for reference in DOCUMENT_REFERENCE_PATTERN.findall(query):
+            normalized_reference = reference.casefold()
+            matches.append(
+                or_(
+                    func.lower(Document.source_record_id)
+                    == normalized_reference,
+                    func.lower(Document.reference) == normalized_reference,
+                )
+            )
+            ranks.append(literal(1.0))
         rank = ranks[0]
         for query_rank in ranks[1:]:
             rank = rank + query_rank

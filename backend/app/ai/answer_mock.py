@@ -98,36 +98,6 @@ class MockAnswerGenerationAdapter:
         ranking_question = " ".join(
             (question, *arabic_search_aliases(question))
         )
-        former_match = re.search(r"former-record-key-(\d+)", question)
-        if former_match is not None:
-            former_id = f"SYN-{int(former_match.group(1)):03d}-PREV"
-            exact = [
-                item
-                for item in evidence
-                if former_id in (
-                    f"{item.quote} "
-                    f"{item.metadata.reference if item.metadata and item.metadata.reference else ''}"
-                    f"{item.metadata.title if item.metadata and item.metadata.title else ''}"
-                )
-            ]
-            if exact:
-                exact_ids = {item.chunk_id for item in exact}
-                return exact + [
-                    item for item in evidence if item.chunk_id not in exact_ids
-                ]
-
-        marker_match = re.search(r"vault-[A-Za-z0-9-]+-current", question)
-        if marker_match is not None:
-            marker = marker_match.group(0).casefold()
-            exact = [
-                item
-                for item in evidence
-                if marker in f"{item.quote} {item.metadata.title if item.metadata and item.metadata.title else ''}".casefold()
-            ]
-            if exact:
-                exact_ids = {item.chunk_id for item in exact}
-                return exact + [item for item in evidence if item.chunk_id not in exact_ids]
-
         superseded_markers = (
             "superseded",
             "replaced",
@@ -261,6 +231,20 @@ class MockAnswerGenerationAdapter:
         )
         return any(marker in normalized for marker in markers)
 
+    @classmethod
+    def _same_topic(
+        cls,
+        first: AnswerEvidence,
+        second: AnswerEvidence,
+    ) -> bool:
+        excluded = {
+            "synthetic", "contradiction", "approved", "draft",
+            "superseded", "replaced", "still", "was",
+        }
+        first_tokens = cls._tokens(first.quote) - excluded
+        second_tokens = cls._tokens(second.quote) - excluded
+        return len(first_tokens & second_tokens) >= 2
+
     def compose(
         self,
         task: AnswerTask,
@@ -304,25 +288,14 @@ class MockAnswerGenerationAdapter:
                     item.chunk_id: item
                     for item in ranked
                 }
-                selected_items = [
+                conflict_items = [
                     ranked_by_chunk.get(draft.chunk_id, draft),
                     ranked_by_chunk.get(superseded.chunk_id, superseded),
                 ]
-            else:
-                for item in ranked[1:]:
-                    if item.chunk_id == selected_items[0].chunk_id:
-                        continue
-                    if item.status != selected_items[0].status:
-                        selected_items.append(item)
-                        break
-            if len(selected_items) == 1:
-                selected_items.extend(ranked[1:2])
+                if self._same_topic(*conflict_items):
+                    selected_items = conflict_items
 
-        answer = (
-            " | ".join(item.quote for item in selected_items)
-            if len(selected_items) > 1
-            else selected_items[0].quote
-        )
+        answer = " ".join(item.quote for item in selected_items)
         weak_chunk_ids = [
             item.chunk_id
             for item in selected_items
@@ -339,15 +312,16 @@ class MockAnswerGenerationAdapter:
             if weak_chunk_ids
             else []
         )
-        chunk_ids = [item.chunk_id for item in selected_items]
+        conflict = len(selected_items) > 1
         return AnswerGenerationResult(
             answer=answer,
-            state="answered",
+            state="conflict" if conflict else "answered",
             claims=[
                 AnswerClaim(
-                    text=answer,
-                    chunk_ids=chunk_ids,
+                    text=item.quote,
+                    chunk_ids=[item.chunk_id],
                 )
+                for item in selected_items
             ],
             warnings=warnings,
         )

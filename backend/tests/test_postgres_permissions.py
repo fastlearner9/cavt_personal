@@ -224,7 +224,7 @@ def permission_context() -> Iterator[PermissionContext]:
                     permission="read",
                 )
             )
-            old_text = "Synthetic previous version marker former-record-key-105."
+            old_text = "Synthetic previous version marker SYN-105-PREV."
             old_document = Document(
                 source=base_document.source,
                 source_record_id="SYN-105-PREV",
@@ -366,9 +366,7 @@ def _headers(user_id: int) -> dict[str, str]:
 
 
 def _query(record_id: str) -> str:
-    if record_id == "SYN-105-PREV":
-        return "former-record-key-105"
-    return f"vault-{record_id}-current"
+    return record_id
 
 
 def _assert_no_restricted_details(

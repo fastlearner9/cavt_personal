@@ -192,6 +192,7 @@ class AskCitation(BaseModel):
     title: str
     source: DocumentSource | None
     status: str | None
+    version: str | None = None
     quote: str
 
 

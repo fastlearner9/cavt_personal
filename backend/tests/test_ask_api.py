@@ -276,6 +276,7 @@ def test_ask_returns_answer_with_backend_verified_citations(
                 "title": "Backend verified title",
                 "source": "shared",
                 "status": "approved",
+                "version": "1",
                 "quote": "Version 2 is approved.",
             }
         ],
@@ -398,7 +399,9 @@ def test_ask_returns_insufficient_without_calling_adapter_for_empty_search(
 
     assert response.status_code == 200
     assert response.json()["state"] == "insufficient"
-    assert response.json()["answer"] == ""
+    assert response.json()["answer"] == (
+        "No verified answer found in your documents."
+    )
     assert response.json()["citations"] == []
     assert response.json()["items"] == []
     assert response.json()["preview"] is None
@@ -585,13 +588,17 @@ def test_ask_maps_multiple_chunk_ids_to_response_local_citations(
     )
     search_service.results = [first, second]
     answer_adapter.result = {
-        "answer": "Combined answer.",
+        "answer": "Second quote. First quote.",
         "state": "answered",
         "claims": [
             {
-                "text": "Combined claim.",
-                "chunk_ids": [second.chunk_id, first.chunk_id],
-            }
+                "text": "Second quote.",
+                "chunk_ids": [second.chunk_id],
+            },
+            {
+                "text": "First quote.",
+                "chunk_ids": [first.chunk_id],
+            },
         ],
         "warnings": [
             {
@@ -611,8 +618,53 @@ def test_ask_maps_multiple_chunk_ids_to_response_local_citations(
     assert response.status_code == 200
     body = response.json()
     assert [citation["id"] for citation in body["citations"]] == ["c1", "c2"]
-    assert body["items"][0]["citation_ids"] == ["c2", "c1"]
+    assert body["items"][0]["citation_ids"] == ["c2"]
+    assert body["items"][1]["citation_ids"] == ["c1"]
     assert body["warnings"][0]["citation_ids"] == ["c2"]
+    assert body["citations"][0]["version"] == "1"
+
+
+def test_ask_rejects_claim_not_present_in_authorized_citation(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-unsupported-claim")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="GROUNDING-001",
+        title="Grounding evidence",
+        quote="The authorized procedure is approved.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+    answer_adapter.result = {
+        "answer": "The procedure is approved for every department.",
+        "state": "answered",
+        "claims": [
+            {
+                "text": "The procedure is approved for every department.",
+                "chunk_ids": [result.chunk_id],
+            }
+        ],
+        "warnings": [],
+    }
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == (
+        "The answer generator returned an invalid result."
+    )
 
 
 def test_ai_supplied_metadata_cannot_override_backend_citations(

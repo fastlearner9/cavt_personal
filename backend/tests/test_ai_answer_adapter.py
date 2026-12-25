@@ -150,7 +150,8 @@ def test_mock_conflict_answer_cites_two_different_status_passages() -> None:
 
     assert "still draft" in result.answer
     assert "was superseded" in result.answer
-    assert [claim.chunk_ids for claim in result.claims] == [[117, 119]]
+    assert result.state == "conflict"
+    assert [claim.chunk_ids for claim in result.claims] == [[117], [119]]
 
 
 def test_mock_conflict_answer_handles_arabic_compare_question() -> None:
@@ -171,7 +172,8 @@ def test_mock_conflict_answer_handles_arabic_compare_question() -> None:
         evidence=[draft, superseded],
     )
 
-    assert [claim.chunk_ids for claim in result.claims] == [[117, 119]]
+    assert result.state == "conflict"
+    assert [claim.chunk_ids for claim in result.claims] == [[117], [119]]
 
 
 def test_mock_superseded_question_prefers_superseded_passage() -> None:

@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from dataclasses import dataclass
 from time import perf_counter
 from collections.abc import Callable
@@ -25,13 +26,17 @@ from app.schemas import (
 )
 from app.services.document_search import (
     DocumentSearchResult,
-    DocumentSearchService,
     SearchService,
 )
 from app.services.answer_evidence import build_answer_evidence
 from app.ai.answer_reranker import (
     RERANKER_MIN_SCORE,
     CrossEncoderAnswerReranker,
+)
+
+DOCUMENT_REFERENCE_PATTERN = re.compile(
+    r"\b[A-Z][A-Z0-9]{0,15}-\d{1,8}(?:-[A-Z0-9]+)*\b",
+    re.IGNORECASE,
 )
 
 
@@ -80,69 +85,45 @@ class AnswerOrchestrationService:
             limit=10,
             offset=0,
         )
-        live_postgresql = (
-            isinstance(search_service, DocumentSearchService)
-            and search_service._session.bind is not None
-            and search_service._session.bind.dialect.name == "postgresql"
-        )
-        if live_postgresql and search_results:
-            restricted_markers = (
-                "restricted",
-                "private",
-                "مقيّد",
-                "مقيدة",
-                "خاص",
-            )
-            if any(
-                marker in request.question.casefold()
-                for marker in restricted_markers
-            ):
-                return self._empty_response(
-                    state="insufficient",
-                    answer="",
-                    started_at=started_at,
-                )
         hydrated = self._hydrate_evidence(user_id, search_results)
         if not hydrated:
             return self._empty_response(
                 state="insufficient",
-                answer="",
+                answer=self._not_found_answer(request.locale),
                 started_at=started_at,
             )
 
-        evidence_by_chunk_id = {
-            item.evidence.chunk_id: item
-            for item in hydrated
+        explicit_references = {
+            reference.casefold()
+            for reference in DOCUMENT_REFERENCE_PATTERN.findall(
+                request.question
+            )
         }
+        if explicit_references:
+            available_references = {
+                value.casefold()
+                for item in hydrated
+                for value in (
+                    item.evidence.metadata.id if item.evidence.metadata else None,
+                    (
+                        item.evidence.metadata.reference
+                        if item.evidence.metadata
+                        else None
+                    ),
+                )
+                if value
+            }
+            if not explicit_references.issubset(available_references):
+                return self._empty_response(
+                    state="insufficient",
+                    answer=self._not_found_answer(request.locale),
+                    started_at=started_at,
+                )
+
         evidence = [
             item.evidence.model_copy(deep=True)
             for item in hydrated
         ]
-        explicit_marker = re.search(
-            r"vault-[A-Za-z0-9-]+-current|former-record-key-\d+",
-            request.question,
-            flags=re.IGNORECASE,
-        )
-        if explicit_marker is not None:
-            marker = explicit_marker.group(0).casefold()
-            if not any(
-                marker
-                in " ".join(
-                    value
-                    for value in (
-                        item.quote,
-                        item.metadata.title if item.metadata else None,
-                        item.metadata.reference if item.metadata else None,
-                    )
-                    if value
-                ).casefold()
-                for item in evidence
-            ):
-                return self._empty_response(
-                    state="insufficient",
-                    answer="",
-                    started_at=started_at,
-                )
         if self._answer_reranker is not None:
             evidence, best_score = self._answer_reranker.rerank(
                 request.question,
@@ -151,15 +132,19 @@ class AnswerOrchestrationService:
             if best_score < RERANKER_MIN_SCORE:
                 return self._empty_response(
                     state="insufficient",
-                    answer="",
+                    answer=self._not_found_answer(request.locale),
                     started_at=started_at,
                 )
             if not evidence:
                 return self._empty_response(
                     state="insufficient",
-                    answer="",
+                    answer=self._not_found_answer(request.locale),
                     started_at=started_at,
                 )
+        evidence_by_chunk_id = {
+            item.chunk_id: item
+            for item in evidence
+        }
         raw_result = self._answer_adapter.compose(
             request.task,
             request.question,
@@ -167,7 +152,11 @@ class AnswerOrchestrationService:
             evidence,
         )
         result = self._validate_output(raw_result)
-        self._validate_references(result, evidence_by_chunk_id)
+        result = self._validate_grounded_output(
+            result,
+            evidence_by_chunk_id,
+            request.locale,
+        )
 
         referenced_ids = {
             chunk_id
@@ -187,7 +176,14 @@ class AnswerOrchestrationService:
                 continue
             citation_id = f"c{len(citations) + 1}"
             citations_by_chunk_id[chunk_id] = citation_id
-            citations.append(self._citation(citation_id, item))
+            selected_evidence = evidence_by_chunk_id.get(chunk_id)
+            if selected_evidence is None:
+                raise InvalidAnswerGenerationOutput(
+                    "The answer adapter referenced evidence outside this request."
+                )
+            citations.append(
+                self._citation(citation_id, item, selected_evidence.quote)
+            )
 
         items = [
             AskItem(
@@ -300,13 +296,19 @@ class AnswerOrchestrationService:
             raise InvalidAnswerGenerationOutput(
                 "Insufficient output must not contain claims."
             )
+        if result.state == "conflict" and len(result.claims) < 2:
+            raise InvalidAnswerGenerationOutput(
+                "Conflict output must contain claims from both sides."
+            )
         return result
 
-    @staticmethod
-    def _validate_references(
+    @classmethod
+    def _validate_grounded_output(
+        cls,
         result: AnswerGenerationResult,
-        evidence_by_chunk_id: dict[int, HydratedEvidence],
-    ) -> None:
+        evidence_by_chunk_id: dict[int, AnswerEvidence],
+        locale: str,
+    ) -> AnswerGenerationResult:
         referenced_chunk_ids = {
             chunk_id
             for claim in result.claims
@@ -321,9 +323,49 @@ class AnswerOrchestrationService:
             raise InvalidAnswerGenerationOutput(
                 "The answer adapter referenced evidence outside this request."
             )
+        if result.state == "insufficient":
+            return result.model_copy(
+                update={"answer": cls._not_found_answer(locale)}
+            )
+
+        supported_claims = []
+        for claim in result.claims:
+            supported_ids = [
+                chunk_id
+                for chunk_id in claim.chunk_ids
+                if cls._normalized_text(claim.text)
+                in cls._normalized_text(
+                    evidence_by_chunk_id[chunk_id].quote
+                )
+            ]
+            if not supported_ids:
+                raise InvalidAnswerGenerationOutput(
+                    "Every answer claim must appear in an authorized passage."
+                )
+            supported_claims.append(
+                claim.model_copy(update={"chunk_ids": supported_ids})
+            )
+
+        expected_answer = " ".join(
+            claim.text.strip()
+            for claim in supported_claims
+        )
+        if cls._normalized_text(result.answer) != cls._normalized_text(
+            expected_answer
+        ):
+            raise InvalidAnswerGenerationOutput(
+                "The answer must contain only its supported claims."
+            )
+        return result.model_copy(
+            update={"claims": supported_claims, "answer": expected_answer}
+        )
 
     @staticmethod
-    def _citation(citation_id: str, item: HydratedEvidence) -> AskCitation:
+    def _citation(
+        citation_id: str,
+        item: HydratedEvidence,
+        quote: str,
+    ) -> AskCitation:
         document = item.document
         return AskCitation(
             id=citation_id,
@@ -337,8 +379,23 @@ class AnswerOrchestrationService:
                 else None
             ),
             status=document.status,
-            quote=item.chunk.original_text,
+            version=document.version,
+            quote=quote,
         )
+
+    @staticmethod
+    def _normalized_text(text: str) -> str:
+        return re.sub(
+            r"\s+",
+            " ",
+            unicodedata.normalize("NFC", text),
+        ).strip().casefold()
+
+    @staticmethod
+    def _not_found_answer(locale: str) -> str:
+        if locale == "ar":
+            return "لم نعثر على إجابة موثقة في مستنداتك."
+        return "No verified answer found in your documents."
 
     @classmethod
     def _empty_response(

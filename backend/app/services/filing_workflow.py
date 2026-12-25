@@ -815,6 +815,7 @@ class FilingWorkflowService:
             title=document.title,
             source=document.source if document.source in {"diwan", "shared"} else None,
             status=document.status,
+            version=document.version,
             quote=guide.chunk.original_text,
         )
 

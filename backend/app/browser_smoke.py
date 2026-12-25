@@ -201,7 +201,7 @@ async def run(
             raise AssertionError("T2 did not show the actual source and status.")
         assert_sources_unchanged()
 
-        await page.locator("#question").fill("vault-SYN-104-current")
+        await page.locator("#question").fill("SYN-104")
         async with page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as permission_event:
