@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from time import perf_counter
 from collections.abc import Callable
@@ -28,7 +29,10 @@ from app.services.document_search import (
     SearchService,
 )
 from app.services.answer_evidence import build_answer_evidence
-from app.text_normalization import arabic_search_aliases
+from app.ai.answer_reranker import (
+    RERANKER_MIN_SCORE,
+    CrossEncoderAnswerReranker,
+)
 
 
 class InvalidAnswerGenerationOutput(RuntimeError):
@@ -48,10 +52,12 @@ class AnswerOrchestrationService:
         session: Session,
         search_service_factory: Callable[[], SearchService],
         answer_adapter: AnswerGenerationAdapter,
+        answer_reranker: CrossEncoderAnswerReranker | None = None,
     ) -> None:
         self._session = session
         self._search_service_factory = search_service_factory
         self._answer_adapter = answer_adapter
+        self._answer_reranker = answer_reranker
 
     def ask(self, request: AskRequest, *, user_id: int) -> AskResponse:
         started_at = perf_counter()
@@ -71,7 +77,7 @@ class AnswerOrchestrationService:
         search_results = search_service.search(
             request.question,
             user_id=user_id,
-            limit=20,
+            limit=10,
             offset=0,
         )
         live_postgresql = (
@@ -96,38 +102,6 @@ class AnswerOrchestrationService:
                     answer="",
                     started_at=started_at,
                 )
-            query_tokens = {
-                token.casefold()
-                for token in request.question.split()
-                if len(token) >= 4
-                and token.casefold()
-                not in {
-                    "synthetic",
-                    "record",
-                    "which",
-                    "that",
-                    "with",
-                    "about",
-                    "where",
-                    "should",
-                    "unanswerable",
-                }
-            }
-            query_tokens.update(
-                token.casefold()
-                for alias in arabic_search_aliases(request.question)
-                for token in alias.split()
-            )
-            top_text = search_results[0].text.casefold()
-            if query_tokens and not any(
-                token in top_text
-                for token in query_tokens
-            ):
-                return self._empty_response(
-                    state="insufficient",
-                    answer="",
-                    started_at=started_at,
-                )
         hydrated = self._hydrate_evidence(user_id, search_results)
         if not hydrated:
             return self._empty_response(
@@ -144,6 +118,48 @@ class AnswerOrchestrationService:
             item.evidence.model_copy(deep=True)
             for item in hydrated
         ]
+        explicit_marker = re.search(
+            r"vault-[A-Za-z0-9-]+-current|former-record-key-\d+",
+            request.question,
+            flags=re.IGNORECASE,
+        )
+        if explicit_marker is not None:
+            marker = explicit_marker.group(0).casefold()
+            if not any(
+                marker
+                in " ".join(
+                    value
+                    for value in (
+                        item.quote,
+                        item.metadata.title if item.metadata else None,
+                        item.metadata.reference if item.metadata else None,
+                    )
+                    if value
+                ).casefold()
+                for item in evidence
+            ):
+                return self._empty_response(
+                    state="insufficient",
+                    answer="",
+                    started_at=started_at,
+                )
+        if self._answer_reranker is not None:
+            evidence, best_score = self._answer_reranker.rerank(
+                request.question,
+                evidence,
+            )
+            if best_score < RERANKER_MIN_SCORE:
+                return self._empty_response(
+                    state="insufficient",
+                    answer="",
+                    started_at=started_at,
+                )
+            if not evidence:
+                return self._empty_response(
+                    state="insufficient",
+                    answer="",
+                    started_at=started_at,
+                )
         raw_result = self._answer_adapter.compose(
             request.task,
             request.question,

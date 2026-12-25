@@ -108,6 +108,28 @@ def test_mock_ranks_the_most_relevant_grounded_passage() -> None:
     assert [claim.chunk_ids for claim in result.claims] == [[7]]
 
 
+def test_mock_adapter_preserves_cross_encoder_reranker_order() -> None:
+    adapter = MockAnswerGenerationAdapter()
+    weaker = _evidence(
+        6,
+        quote="The procurement procedure requires supplier checks.",
+    ).model_copy(update={"reranker_score": 0.2})
+    stronger = _evidence(
+        7,
+        quote="Training reports are filed in /Demo/Training/Reports.",
+    ).model_copy(update={"reranker_score": 0.9})
+
+    result = adapter.compose(
+        task="search",
+        question="Where are training reports filed?",
+        locale="en",
+        evidence=[weaker, stronger],
+    )
+
+    assert result.answer == stronger.quote
+    assert [claim.chunk_ids for claim in result.claims] == [[7]]
+
+
 def test_mock_conflict_answer_cites_two_different_status_passages() -> None:
     draft = _evidence(
         117,
@@ -171,6 +193,28 @@ def test_mock_superseded_question_prefers_superseded_passage() -> None:
     )
 
     assert result.answer.startswith("Synthetic contradiction")
+    assert [claim.chunk_ids for claim in result.claims] == [[119]]
+
+
+def test_mock_superseded_question_overrides_cross_encoder_order() -> None:
+    approved = _evidence(
+        1,
+        quote="The latest approved procedure remains active.",
+    ).model_copy(update={"reranker_score": 0.9})
+    superseded = _evidence(
+        119,
+        quote="The prior procedure was replaced.",
+    ).model_copy(update={"reranker_score": 0.2})
+    superseded.status = "superseded"
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="Which archived decision says the prior procedure was replaced?",
+        locale="en",
+        evidence=[approved, superseded],
+    )
+
+    assert result.answer == superseded.quote
     assert [claim.chunk_ids for claim in result.claims] == [[119]]
 
 

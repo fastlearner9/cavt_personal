@@ -4,6 +4,7 @@ from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.ai import AnswerGenerationAdapter, MockAnswerGenerationAdapter
+from app.ai.answer_reranker import CrossEncoderAnswerReranker
 from app.ai.answer_fallback import FallbackAnswerGenerationAdapter
 from app.ai.answer_gemini import GeminiAnswerGenerationAdapter
 from app.api.routes.search import get_query_embedding_adapter
@@ -49,7 +50,17 @@ def get_answer_orchestration_service(
         get_answer_generation_adapter
     ),
 ) -> AnswerOrchestrationService:
-    return AnswerOrchestrationService(db, search_service_factory, answer_adapter)
+    reranker = (
+        CrossEncoderAnswerReranker()
+        if db.bind is not None and db.bind.dialect.name == "postgresql"
+        else None
+    )
+    return AnswerOrchestrationService(
+        db,
+        search_service_factory,
+        answer_adapter,
+        answer_reranker=reranker,
+    )
 
 
 def get_filing_workflow_service(

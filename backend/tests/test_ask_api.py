@@ -29,7 +29,9 @@ from app.models import (
     User,
     user_roles,
 )
+from app.schemas import AskRequest
 from app.services.document_search import DocumentSearchResult
+from app.services.answer_orchestration import AnswerOrchestrationService
 
 
 class StubDocumentSearchService:
@@ -437,6 +439,122 @@ def test_unauthorized_search_results_never_reach_answer_adapter(
     assert answer_adapter.calls == []
     assert "Restricted secret text" not in response.text
     assert search_service.calls[0]["user_id"] == user_id
+
+
+def test_reranker_receives_only_hydrated_authorized_top_ten(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    _, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "reranker-reader")
+    owner_id = _create_user(factory, "reranker-owner")
+    authorized = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="RERANK-ALLOWED",
+        title="Allowed synthetic procedure",
+        quote="The authorized procedure is approved.",
+        grant_user_id=user_id,
+    )
+    unauthorized = _create_document(
+        factory,
+        owner_id=owner_id,
+        source_record_id="RERANK-RESTRICTED",
+        title="Restricted synthetic procedure",
+        quote="Restricted content must not reach the reranker.",
+        grant_user_id=owner_id,
+    )
+    search_service.results = [unauthorized, authorized]
+
+    class RecordingReranker:
+        seen: list[AnswerEvidence] = []
+
+        def rerank(self, question, evidence):
+            self.seen = list(evidence)
+            ranked = [
+                item.model_copy(update={"reranker_score": 0.8})
+                for item in evidence
+            ]
+            return ranked, 0.8
+
+    reranker = RecordingReranker()
+    with factory() as session:
+        service = AnswerOrchestrationService(
+            session,
+            lambda: search_service,
+            answer_adapter,
+            answer_reranker=reranker,
+        )
+        response = service.ask(
+            AskRequest(
+                task="search",
+                question="Which procedure is approved?",
+                locale="en",
+            ),
+            user_id=user_id,
+        )
+
+    assert search_service.calls[-1]["limit"] == 10
+    assert len(reranker.seen) == 1
+    assert reranker.seen[0].document_id == "RERANK-ALLOWED"
+    assert "Restricted content" not in reranker.seen[0].quote
+    assert len(answer_adapter.calls[-1]["evidence"]) == 1
+    assert response.state == "answered"
+    assert [citation.document_id for citation in response.citations] == [
+        "RERANK-ALLOWED"
+    ]
+
+
+def test_reranker_threshold_returns_insufficient_without_answer_generation(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    _, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "reranker-low-score")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="RERANK-LOW",
+        title="Synthetic procedure",
+        quote="A potentially relevant synthetic passage.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+
+    class LowScoreReranker:
+        def rerank(self, _question, evidence):
+            return [
+                item.model_copy(update={"reranker_score": 0.004})
+                for item in evidence
+            ], 0.004
+
+    with factory() as session:
+        service = AnswerOrchestrationService(
+            session,
+            lambda: search_service,
+            answer_adapter,
+            answer_reranker=LowScoreReranker(),
+        )
+        response = service.ask(
+            AskRequest(
+                task="search",
+                question="Unanswerable synthetic question.",
+                locale="en",
+            ),
+            user_id=user_id,
+        )
+
+    assert response.state == "insufficient"
+    assert response.citations == []
+    assert answer_adapter.calls == []
 
 
 def test_ask_maps_multiple_chunk_ids_to_response_local_citations(

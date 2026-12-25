@@ -44,6 +44,7 @@ class AnswerEvidence(BaseModel):
     document_id: StrictInt | StrictStr
     page: PositiveStrictInt
     quote: str
+    reranker_score: float | None = None
     weak_ocr: bool
     date: Date | None = None
     status: str | None = None

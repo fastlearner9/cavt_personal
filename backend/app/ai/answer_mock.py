@@ -139,6 +139,29 @@ class MockAnswerGenerationAdapter:
             marker in normalized_question
             for marker in superseded_markers
         )
+        if evidence and all(item.reranker_score is not None for item in evidence):
+            ranked = sorted(
+                evidence,
+                key=lambda item: item.reranker_score or 0.0,
+                reverse=True,
+            )
+            if asks_for_superseded:
+                superseded = [
+                    item
+                    for item in ranked
+                    if item.status == "superseded"
+                    or "superseded" in item.quote.casefold()
+                    or "replaced" in item.quote.casefold()
+                    or "استبدل" in normalize_arabic(item.quote).casefold()
+                ]
+                if superseded:
+                    superseded_ids = {item.chunk_id for item in superseded}
+                    return superseded + [
+                        item
+                        for item in ranked
+                        if item.chunk_id not in superseded_ids
+                    ]
+            return ranked
 
         question_tokens = self._tokens(ranking_question)
         title_matches: list[AnswerEvidence] = []
