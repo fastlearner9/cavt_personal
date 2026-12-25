@@ -169,6 +169,12 @@ def seed() -> dict:
                 if record["language"] == "ar"
                 else record["body"].casefold()
             )
+            title_and_body = f"{record['title']}\n{record['body']}"
+            normalized_search_text = (
+                normalize_arabic(title_and_body)
+                if record["language"] == "ar"
+                else title_and_body.casefold()
+            )
             session.add(
                 Chunk(
                     document_id=document.id,
@@ -176,7 +182,7 @@ def seed() -> dict:
                     chunk_index=0,
                     original_text=record["body"],
                     normalized_text=normalized,
-                    normalized_search_text=normalized,
+                    normalized_search_text=normalized_search_text,
                     embedding_384=embedding,
                     embedding_model=adapter.model_name,
                     weak_ocr=False,

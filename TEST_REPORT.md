@@ -31,6 +31,11 @@ title matching, and prior-version identity mapping. Before: citations 10/29
 (34.48%), contradictions 1/2, answer p95 445.9 ms. After: citations 11/27
 (40.74%), contradictions 1/2, answer p95 388.6 ms.
 
+Change 3: title text was added to normalized/full-text chunk indexing. Before:
+overall recall 0.84, citations 11/27, answer p95 388.6 ms. After: overall
+recall 0.84, citations 11/27, answer p95 392.6 ms. It did not improve the
+measured tuning metrics.
+
 ## Summary
 
 Latest full suite: **818 passed, 1 skipped, 0 failed**. The Surya test is
@@ -217,9 +222,9 @@ and no expected answers were changed.
 
 | Language | Questions | Recall@5 | MRR | Strict citations | Answer p50 | Answer p95 |
 |---|---:|---:|---:|---:|---:|---:|
-| Arabic | 15 | 0.6923 | 0.6410 | 3/14 (21.43%) | 65.6 ms | 355.0 ms |
-| English | 15 | 1.0000 | 0.8472 | 8/13 (61.54%) | 70.3 ms | 456.8 ms |
-| Overall | 30 | 0.8400 | 0.7400 | 11/27 (40.74%) | 66.2 ms | 388.6 ms |
+| Arabic | 15 | 0.6923 | 0.6410 | 3/14 (21.43%) | 68.7 ms | 332.3 ms |
+| English | 15 | 1.0000 | 0.8472 | 8/13 (61.54%) | 74.1 ms | 463.0 ms |
+| Overall | 30 | 0.8400 | 0.7400 | 11/27 (40.74%) | 69.3 ms | 392.6 ms |
 
 Other measured outcomes: abstention **2/2**, restricted leakage **0**, both
 contradictory sources cited **1/2**, and superseded-as-latest violations **0**.
@@ -230,7 +235,7 @@ Lexical recall@5 on this same paraphrase set was **0.00**.
 | Recall@5 ≥ 0.85 | Overall 0.84 fail; Arabic 0.6923 fail, English 1.0 pass |
 | Citation correctness 100% | **Fail:** 11/27 (40.74%) |
 | Leakage 0 | Pass: 0 |
-| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 456.8 ms |
+| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 463.0 ms |
 
 Post-A2 failed question IDs: `CAVT-P3-003`, `004`, `008–011`, `013–017`,
 `019`, `021–027`. Failure causes are preserved by the evaluator.
