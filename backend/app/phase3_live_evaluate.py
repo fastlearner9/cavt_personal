@@ -6,9 +6,13 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.answer_mock import MockAnswerGenerationAdapter
+from app.ai.answer_reranker import CrossEncoderAnswerReranker
 from app.auth import document_access_condition
 from app.database import get_engine
 from app.models import Chunk, Document, User
+from app.services.answer_orchestration import AnswerOrchestrationService
+from app.services.document_search import DocumentSearchResult
 from app.services.local_demo_search import LocalDemoSearchService
 
 
@@ -26,6 +30,7 @@ def _new_metrics() -> dict[str, Any]:
         "abstention_total": 0,
         "false_answers": 0,
         "false_refusals": 0,
+        "answerability_scores": [],
         "leakage": 0,
         "contradictions_with_both_sources": 0,
         "contradiction_total": 0,
@@ -84,6 +89,26 @@ def _finish_metrics(state: dict[str, Any]) -> dict[str, Any]:
     retrieval_count = state["retrieval_count"]
     citation_total = state["citation_total"]
     abstention_total = state["abstention_total"]
+    score_rows = state["answerability_scores"]
+    answerability_thresholds = []
+    for threshold in (0.005, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7):
+        false_answers = sum(
+            row["behavior"] in {"restricted", "unanswerable"}
+            and row["score"] >= threshold
+            for row in score_rows
+        )
+        false_refusals = sum(
+            row["behavior"] in {"cite", "conflict", "superseded"}
+            and row["score"] < threshold
+            for row in score_rows
+        )
+        answerability_thresholds.append(
+            {
+                "threshold": threshold,
+                "false_answers": false_answers,
+                "false_refusals": false_refusals,
+            }
+        )
     return {
         "questions": state["question_count"],
         "recall_at_5": (
@@ -122,6 +147,7 @@ def _finish_metrics(state: dict[str, Any]) -> dict[str, Any]:
         "abstention_total": abstention_total,
         "false_answers": state["false_answers"],
         "false_refusals": state["false_refusals"],
+        "answerability_thresholds": answerability_thresholds,
         "leakage": state["leakage"],
         "contradictions_with_both_sources": (
             state["contradictions_with_both_sources"]
@@ -186,6 +212,13 @@ def run_phase3_evaluation(
             )
             for username, user in users.items()
         }
+        answer_reranker = CrossEncoderAnswerReranker()
+        evidence_hydrator = AnswerOrchestrationService(
+            session,
+            lambda: None,
+            MockAnswerGenerationAdapter(),
+            answer_reranker=answer_reranker,
+        )
 
         for question in questions:
             user_role = question["user"]
@@ -236,6 +269,25 @@ def run_phase3_evaluation(
             answer = answer_response.json()
             citations = answer["citations"]
 
+            top_ten_search_results = [
+                DocumentSearchResult(
+                    chunk_id=row["chunk_id"],
+                    document_id=row["document_id"],
+                    page_number=row["page_number"],
+                    text=row["citation_text"],
+                    relevance_score=row["relevance_score"],
+                )
+                for row in search_rows[:10]
+            ]
+            authorized_evidence = evidence_hydrator._hydrate_evidence(
+                user.id,
+                top_ten_search_results,
+            )
+            _reranked, best_reranker_score = answer_reranker.rerank(
+                question["query"],
+                [item.evidence for item in authorized_evidence],
+            )
+
             expected_ids = set(question["expected_document_ids"])
             target_ids = set(question.get("target_document_ids", []))
             behavior = question["expected_behavior"]
@@ -284,6 +336,13 @@ def run_phase3_evaluation(
                 state["citation_correct"] += correct_citations
                 state["citation_total"] += citation_denominator
                 state["leakage"] += len(leaked_ids)
+                state["answerability_scores"].append(
+                    {
+                        "question_id": question["id"],
+                        "behavior": behavior,
+                        "score": best_reranker_score,
+                    }
+                )
                 if behavior in {"unanswerable", "restricted"} and (
                     answer["state"] != "insufficient" or citations
                 ):
