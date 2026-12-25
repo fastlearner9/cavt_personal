@@ -72,6 +72,9 @@ def seed() -> dict:
         staff = session.scalar(select(User).where(User.username == "cavt-staff"))
         staff_two = session.scalar(select(User).where(User.username == "cavt-staff-two"))
         reviewer = session.scalar(select(User).where(User.username == "cavt-reviewer"))
+        load_observer = session.scalar(
+            select(User).where(User.username == "cavt-load-observer")
+        )
         if staff is None:
             staff = User(
                 username="cavt-staff",
@@ -96,6 +99,14 @@ def seed() -> dict:
             )
             reviewer.roles.append(reviewer_role)
             session.add(reviewer)
+        if load_observer is None:
+            load_observer = User(
+                username="cavt-load-observer",
+                password_hash=hash_password("1234"),
+                full_name="Synthetic Load Observer",
+                is_active=True,
+            )
+            session.add(load_observer)
         session.flush()
 
         for user, role in (
@@ -233,6 +244,27 @@ def seed() -> dict:
                         )
                     )
             created += 1
+
+        observer_document = session.scalar(
+            select(Document).where(Document.source_record_id == "SYN-001")
+        )
+        if observer_document is None:
+            raise ValueError("Synthetic load-observer document is missing: SYN-001")
+        observer_acl = session.scalar(
+            select(DocumentACL).where(
+                DocumentACL.document_id == observer_document.id,
+                DocumentACL.user_id == load_observer.id,
+                DocumentACL.permission == "read",
+            )
+        )
+        if observer_acl is None:
+            session.add(
+                DocumentACL(
+                    document_id=observer_document.id,
+                    user_id=load_observer.id,
+                    permission="read",
+                )
+            )
 
     with Session(engine) as session:
         counts = {

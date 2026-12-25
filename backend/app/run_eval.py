@@ -22,6 +22,11 @@ from app.config import BACKEND_DIR, settings
 from app.database import get_engine, get_session_factory
 from app.eval_audit import audit
 from app.eval_manifest import audit_phase3_questions, load_questions
+from app.holdout_evaluate import (
+    audit_holdout_references,
+    load_holdout_questions,
+    run_holdout_evaluation,
+)
 from app.live_evaluate import run_live
 from app.postgres_seed import seed
 
@@ -152,21 +157,28 @@ def _wait_until_ready(
 def run(
     questions_path: Path | None = None,
     *,
+    holdout_path: Path | None = None,
     browser_smoke: bool = False,
     load_test: bool = False,
     bootstrap_test: bool = False,
 ) -> dict:
     modes = (browser_smoke, load_test, bootstrap_test)
+    if questions_path is not None and holdout_path is not None:
+        raise ValueError("Phase 3 and holdout question files cannot be combined.")
     if sum(modes) > 1:
         raise ValueError("Smoke-test modes cannot be combined.")
-    if any(modes) and questions_path is not None:
+    if any(modes) and (questions_path is not None or holdout_path is not None):
         raise ValueError(
             "Smoke-test modes and a question manifest cannot be combined."
         )
     questions = None
+    holdout_questions = None
     question_audit = None
+    holdout_reference_audit = None
     if any(modes):
         pass
+    elif holdout_path is not None:
+        holdout_questions = load_holdout_questions(holdout_path)
     elif questions_path is None:
         question_audit = audit()
     else:
@@ -226,6 +238,15 @@ def run(
             }
         else:
             seed_result = seed()
+            if holdout_questions is not None:
+                holdout_reference_audit = audit_holdout_references(
+                    holdout_questions
+                )
+                if not holdout_reference_audit["passed"]:
+                    raise RuntimeError(
+                        "Holdout record/user reference audit failed: "
+                        f"{holdout_reference_audit}"
+                    )
             listener = _create_listener()
             port = listener.getsockname()[1]
             config = uvicorn.Config(
@@ -253,6 +274,11 @@ def run(
                 from app.live_load_test import run as run_load_test
 
                 metrics = run_load_test(f"http://{HOST}:{port}", requests=100)
+            elif holdout_questions is not None:
+                metrics = run_holdout_evaluation(
+                    f"http://{HOST}:{port}",
+                    holdout_questions,
+                )
             else:
                 metrics = run_live(
                     f"http://{HOST}:{port}",
@@ -286,9 +312,11 @@ def run(
         result["bootstrap_test"] = metrics
     else:
         result["evaluation"] = metrics
+    if holdout_reference_audit is not None:
+        result["holdout_reference_audit"] = holdout_reference_audit
     if not any(modes) and questions_path is not None:
         result["question_audit"] = question_audit
-    elif not any(modes):
+    elif not any(modes) and holdout_path is None:
         result["legacy_manifest_audit"] = question_audit
     return result
 
@@ -296,6 +324,7 @@ def run(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--questions", type=Path)
+    parser.add_argument("--holdout", type=Path)
     parser.add_argument("--browser-smoke", action="store_true")
     parser.add_argument("--load-test", action="store_true")
     parser.add_argument("--bootstrap-test", action="store_true")
@@ -304,6 +333,7 @@ if __name__ == "__main__":
         json.dumps(
             run(
                 arguments.questions,
+                holdout_path=arguments.holdout,
                 browser_smoke=arguments.browser_smoke,
                 load_test=arguments.load_test,
                 bootstrap_test=arguments.bootstrap_test,

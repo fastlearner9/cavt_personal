@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai.search_e5 import MultilingualE5QueryEmbeddingAdapter
 from app.api import api_router
-from app.auth import create_access_token
+from app.auth import create_access_token, document_access_condition
 from app.config import BACKEND_DIR, settings
 from app.database import get_db, get_engine, get_session_factory
 from app.models import (
@@ -152,7 +152,6 @@ def permission_context() -> Iterator[PermissionContext]:
     settings.gemini_enabled = False
     get_engine.cache_clear()
     get_session_factory.cache_clear()
-
     engine = get_engine()
     client_context = None
     try:
@@ -341,6 +340,25 @@ def permission_context() -> Iterator[PermissionContext]:
             setattr(settings, name, value)
         get_session_factory.cache_clear()
         get_engine.cache_clear()
+
+
+def test_load_observer_seed_account_has_only_its_sample_document(
+    permission_context: PermissionContext,
+) -> None:
+    with permission_context.session_factory() as session:
+        observer = session.scalar(
+            select(User).where(User.username == "cavt-load-observer")
+        )
+        assert observer is not None
+        allowed_ids = set(
+            session.scalars(
+                select(Document.source_record_id).where(
+                    document_access_condition(observer.id, "read")
+                )
+            )
+        )
+
+    assert allowed_ids == {"SYN-001"}
 
 
 def _headers(user_id: int) -> dict[str, str]:
