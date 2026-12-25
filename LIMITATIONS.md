@@ -10,6 +10,11 @@
   Overall recall@5 was 0.84, with English 1.0 and Arabic 0.6923. After Phase C
   change 2, strict citation correctness was 11/27 (40.74%), and both
   contradictory sources were cited in 1/2 cases.
+- Arabic query aliases are still needed by the current hybrid retrieval path.
+  On the frozen 30-question tuning set, disabling aliases reduced overall
+  recall@5 from 1.0 to 0.84, Arabic recall@5 from 1.0 to 0.6923, citations
+  from 26/27 to 22/27, and complete contradiction citations from 2/2 to 1/2.
+  Keep the aliases until an alternative passes the same ablation.
 - Arabic OCR remains poor on synthetic pages: character error rate was 43.41%
   for clean pages and 44% for low-quality pages. Do not rely on OCR text
   without human verification.
