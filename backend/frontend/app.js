@@ -543,7 +543,7 @@
         const details = node(
           "p",
           "citation-source-meta",
-          `${translations[locale]["Source"]}: ${source} · ${translations[locale]["Status"]}: ${status} · ${locale === "ar" ? "الإصدار" : "Version"}: ${citation.version || translations[locale]["Not specified"]}`,
+          `${translations[locale]["Source"]}: ${source} · ${translations[locale]["Status"]}: ${status} · ${locale === "ar" ? "التاريخ" : "Date"}: ${citation.date || translations[locale]["Not specified"]} · ${locale === "ar" ? "الإصدار" : "Version"}: ${citation.version || translations[locale]["Not specified"]}`,
         );
         details.setAttribute("dir", "auto");
         item.append(details);
@@ -594,6 +594,7 @@
       const locale = state.locale;
       byId("question").value = button.dataset[`query${locale.toUpperCase()}`];
       byId("locale").value = locale;
+      if (button.dataset.task) elements.task.value = button.dataset.task;
       byId("question").focus();
     });
   }

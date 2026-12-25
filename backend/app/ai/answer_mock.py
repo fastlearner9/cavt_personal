@@ -245,6 +245,36 @@ class MockAnswerGenerationAdapter:
         second_tokens = cls._tokens(second.quote) - excluded
         return len(first_tokens & second_tokens) >= 2
 
+    @staticmethod
+    def _partner_history(
+        question: str,
+        evidence: list[AnswerEvidence],
+    ) -> list[AnswerEvidence]:
+        normalized_question = unicodedata.normalize("NFC", question).casefold()
+        partners = {
+            item.metadata.partner
+            for item in evidence
+            if item.metadata is not None
+            and item.metadata.partner
+            and item.metadata.partner.casefold() in normalized_question
+        }
+        if len(partners) != 1:
+            return []
+        partner = next(iter(partners))
+        related = [
+            item
+            for item in evidence
+            if item.metadata is not None
+            and item.metadata.partner == partner
+        ]
+        return sorted(
+            related,
+            key=lambda item: (
+                item.date or date.min,
+                item.chunk_id,
+            ),
+        )[:3]
+
     def compose(
         self,
         task: AnswerTask,
@@ -259,6 +289,22 @@ class MockAnswerGenerationAdapter:
                 claims=[],
                 warnings=[],
             )
+
+        if task == "agreements":
+            history = self._partner_history(question, evidence)
+            if len(history) > 1:
+                return AnswerGenerationResult(
+                    answer=" ".join(item.quote for item in history),
+                    state="answered",
+                    claims=[
+                        AnswerClaim(
+                            text=item.quote,
+                            chunk_ids=[item.chunk_id],
+                        )
+                        for item in history
+                    ],
+                    warnings=[],
+                )
 
         ranked = self._ranked_evidence(question, evidence)
         selected_items = [ranked[0]]

@@ -183,6 +183,68 @@ def test_mock_conflict_answer_cites_two_different_status_passages() -> None:
     assert [claim.chunk_ids for claim in result.claims] == [[117], [119]]
 
 
+def test_agreement_task_returns_partner_evidence_in_date_order() -> None:
+    agreement = _evidence(
+        121,
+        quote="The signed agreement requires quarterly service summaries.",
+    ).model_copy(
+        update={
+            "date": date(2026, 4, 4),
+            "metadata": _evidence(121).metadata.model_copy(
+                update={
+                    "partner": "Partner Delta",
+                    "title": "Partner Delta agreement",
+                }
+            ),
+        }
+    )
+    minutes = _evidence(
+        122,
+        quote="The meeting minutes confirm the quarterly reporting schedule.",
+    ).model_copy(
+        update={
+            "date": date(2026, 4, 18),
+            "metadata": _evidence(122).metadata.model_copy(
+                update={
+                    "partner": "Partner Delta",
+                    "title": "Partner Delta minutes",
+                }
+            ),
+        }
+    )
+    correspondence = _evidence(
+        123,
+        quote="Partner Delta confirmed receipt of the review calendar.",
+    ).model_copy(
+        update={
+            "date": date(2026, 4, 22),
+            "metadata": _evidence(123).metadata.model_copy(
+                update={
+                    "partner": "Partner Delta",
+                    "title": "Partner Delta correspondence",
+                }
+            ),
+        }
+    )
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="agreements",
+        question="What did Partner Delta agree about service summaries?",
+        locale="en",
+        evidence=[correspondence, agreement, minutes],
+    )
+
+    assert result.state == "answered"
+    assert result.answer == " ".join(
+        [agreement.quote, minutes.quote, correspondence.quote]
+    )
+    assert [claim.chunk_ids for claim in result.claims] == [
+        [121],
+        [122],
+        [123],
+    ]
+
+
 def test_mock_conflict_does_not_pair_different_topics() -> None:
     draft = _evidence(
         117,

@@ -276,6 +276,7 @@ def test_ask_returns_answer_with_backend_verified_citations(
                 "title": "Backend verified title",
                 "source": "shared",
                 "status": "approved",
+                "date": "2026-06-12",
                 "version": "1",
                 "quote": "Version 2 is approved.",
             }

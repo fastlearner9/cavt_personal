@@ -419,6 +419,7 @@ class AnswerOrchestrationService:
                 else None
             ),
             status=document.status,
+            date=document.date,
             version=document.version,
             quote=quote,
         )
