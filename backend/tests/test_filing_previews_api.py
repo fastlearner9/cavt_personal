@@ -18,6 +18,7 @@ from app.ai.answer import (
 )
 from app.api.dependencies import get_answer_generation_adapter
 from app.api.routes.ask import router as ask_router
+from app.api.routes.audit import router as audit_router
 from app.api.routes.previews import router as previews_router
 from app.auth import create_access_token
 from app.config import settings
@@ -109,6 +110,7 @@ def filing_api(
 
     app = FastAPI()
     app.include_router(ask_router, prefix="/api")
+    app.include_router(audit_router, prefix="/api")
     app.include_router(previews_router, prefix="/api")
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_answer_generation_adapter] = lambda: adapter
@@ -893,3 +895,70 @@ def test_proposer_and_reviewer_inbox_require_authentication(
     detail = client.get("/api/previews/1")
 
     assert inbox.status_code == detail.status_code == 401
+
+
+def test_reviewer_audit_is_acl_scoped_and_details_are_sanitized(
+    filing_api: tuple[TestClient, sessionmaker[Session], StubSuggestionAdapter],
+) -> None:
+    client, factory, _adapter = filing_api
+    staff_id = _create_user(factory, "audit-staff", "staff")
+    reviewer_id = _create_user(factory, "audit-reviewer", "reviewer")
+    visible_document_id, _ = _create_document(
+        factory,
+        owner_id=staff_id,
+        record_id="AUDIT-VISIBLE",
+        title="Visible synthetic document",
+        kind="guide",
+        status="approved",
+        readers=(staff_id, reviewer_id),
+    )
+    hidden_document_id, _ = _create_document(
+        factory,
+        owner_id=staff_id,
+        record_id="AUDIT-PRIVATE",
+        title="Private synthetic document",
+        kind="guide",
+        status="approved",
+        readers=(staff_id,),
+    )
+    with factory.begin() as session:
+        session.add_all(
+            [
+                AuditEvent(
+                    actor_id=staff_id,
+                    action="document-ingestion-created",
+                    resource_type="document",
+                    resource_id=visible_document_id,
+                    details={
+                        "status": "success",
+                        "version": "1",
+                        "reviewer_id": reviewer_id,
+                    },
+                ),
+                AuditEvent(
+                    actor_id=staff_id,
+                    action="document-ingestion-created",
+                    resource_type="document",
+                    resource_id=hidden_document_id,
+                    details={"status": "success"},
+                ),
+            ]
+        )
+
+    denied = client.get(
+        "/api/audit",
+        headers=_auth_headers(staff_id),
+    )
+    response = client.get(
+        "/api/audit",
+        headers=_auth_headers(reviewer_id),
+    )
+
+    assert denied.status_code == 403
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    event = response.json()[0]
+    assert event["resource_id"] == visible_document_id
+    assert event["actor_username"] == "audit-staff"
+    assert event["details"] == {"status": "success", "version": "1"}
+    assert event["resource_id"] != hidden_document_id

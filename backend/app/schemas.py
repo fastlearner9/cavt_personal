@@ -177,6 +177,18 @@ class FollowUpResponse(BaseModel):
     evidence: AskCitation | None
 
 
+class AuditEventResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: PositiveInt
+    action: str
+    resource_type: str
+    resource_id: PositiveInt
+    actor_username: str | None
+    created_at: datetime
+    details: dict[str, Any]
+
+
 class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

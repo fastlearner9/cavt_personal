@@ -113,6 +113,9 @@
     reviewHint: byId("review-hint"),
     reviewCount: byId("review-count"),
     reviewDetail: byId("review-detail"),
+    auditPanel: byId("audit-panel"),
+    auditList: byId("audit-list"),
+    auditEmpty: byId("audit-empty"),
     task: byId("task"),
     documentField: byId("document-field"),
     documentId: byId("document-id"),
@@ -242,7 +245,16 @@
     elements.workspaceRole.textContent = roles.length
       ? roles.map((role) => roleLabels[role]?.[state.locale] || role).join(" · ")
       : (state.locale === "ar" ? "الدور غير متاح" : "Role unavailable");
-    await Promise.all([loadDocuments(), loadFollowups(), loadPreviewQueue()]);
+    elements.auditPanel.classList.toggle(
+      "hidden",
+      !state.roles.includes("reviewer"),
+    );
+    await Promise.all([
+      loadDocuments(),
+      loadFollowups(),
+      loadPreviewQueue(),
+      ...(state.roles.includes("reviewer") ? [loadAudit()] : []),
+    ]);
   }
 
   async function loadDocuments() {
@@ -330,6 +342,34 @@
     } catch (error) {
       elements.followupsEmpty.classList.remove("hidden");
       elements.followupsEmpty.textContent = error.message;
+    }
+  }
+
+  async function loadAudit() {
+    elements.auditList.replaceChildren();
+    try {
+      const events = await api("/api/audit?limit=50");
+      elements.auditEmpty.classList.toggle("hidden", events.length > 0);
+      if (!events.length) {
+        elements.auditEmpty.textContent = state.locale === "ar"
+          ? "لا توجد أحداث مراجعة مصرح بها."
+          : "No authorized audit events are available.";
+      }
+      for (const event of events) {
+        const item = node("li", "record-item");
+        const info = node("span", "record-info");
+        info.append(node("strong", "", event.action));
+        info.append(node(
+          "span",
+          "",
+          `${event.actor_username || "System"} · ${event.resource_type} ${event.resource_id} · ${new Date(event.created_at).toLocaleString()}`,
+        ));
+        item.append(info);
+        elements.auditList.append(item);
+      }
+    } catch (error) {
+      elements.auditEmpty.classList.remove("hidden");
+      elements.auditEmpty.textContent = error.message;
     }
   }
 
@@ -612,6 +652,7 @@
 
   byId("refresh-documents").addEventListener("click", loadDocuments);
   byId("refresh-followups").addEventListener("click", loadFollowups);
+  byId("refresh-audit").addEventListener("click", loadAudit);
   byId("sign-out").addEventListener("click", clearSession);
   elements.language.addEventListener("click", () => {
     state.locale = state.locale === "en" ? "ar" : "en";
