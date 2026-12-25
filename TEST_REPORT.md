@@ -1,5 +1,17 @@
 # CAVT test report
 
+## Phase A — Test-set freeze
+
+The committed post-fix citation result **10/29** was produced at commit
+`55322f4` (`Improve extractive evidence selection`). “Post-fix” means after
+the extractive answer adapter began ranking evidence by question relevance
+and selected a second, differently labelled source for conflict questions.
+
+`backend/eval/questions_phase3.jsonl` is frozen as the tuning set. There are
+30 questions, 15 Arabic and 15 English. The external holdout
+`eval/holdout_v2.jsonl` is not present in this repository and will not be
+created or replaced here.
+
 ## Summary
 
 Latest full suite: **815 passed, 1 skipped, 0 failed**. The Surya test is
