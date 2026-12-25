@@ -11,6 +11,7 @@ from app.ai.answer import (
     FilingReport,
     FilingSuggestion,
 )
+from app.text_normalization import arabic_search_aliases, normalize_arabic
 
 
 class MockAnswerGenerationAdapter:
@@ -93,6 +94,10 @@ class MockAnswerGenerationAdapter:
         question: str,
         evidence: list[AnswerEvidence],
     ) -> list[AnswerEvidence]:
+        normalized_question = normalize_arabic(question).casefold()
+        ranking_question = " ".join(
+            (question, *arabic_search_aliases(question))
+        )
         former_match = re.search(r"former-record-key-(\d+)", question)
         if former_match is not None:
             former_id = f"SYN-{int(former_match.group(1)):03d}-PREV"
@@ -130,22 +135,12 @@ class MockAnswerGenerationAdapter:
             "استبدل",
             "استبدلت",
         )
-        if any(marker in question.casefold() for marker in superseded_markers):
-            superseded = [
-                item
-                for item in evidence
-                if item.status == "superseded"
-                or "superseded" in item.quote.casefold()
-                or "replaced" in item.quote.casefold()
-                or "استبدل" in item.quote
-            ]
-            if superseded:
-                superseded_ids = {item.chunk_id for item in superseded}
-                return superseded + [
-                    item for item in evidence if item.chunk_id not in superseded_ids
-                ]
+        asks_for_superseded = any(
+            marker in normalized_question
+            for marker in superseded_markers
+        )
 
-        question_tokens = self._tokens(question)
+        question_tokens = self._tokens(ranking_question)
         title_matches: list[AnswerEvidence] = []
         title_ids: set[int] = set()
         stopwords = {
@@ -166,11 +161,30 @@ class MockAnswerGenerationAdapter:
                 item for item in evidence if item.chunk_id not in title_match_ids
             ]
 
-        e5_ranked = self._score_with_e5(question, evidence)
+        e5_ranked = self._score_with_e5(ranking_question, evidence)
         if e5_ranked is not None:
+            if asks_for_superseded:
+                superseded = [
+                    item
+                    for item in e5_ranked
+                    if item.status == "superseded"
+                    or "superseded" in item.quote.casefold()
+                    or "replaced" in item.quote.casefold()
+                    or "استبدل" in normalize_arabic(item.quote).casefold()
+                ]
+                if superseded:
+                    superseded_ids = {
+                        item.chunk_id
+                        for item in superseded
+                    }
+                    return superseded + [
+                        item
+                        for item in e5_ranked
+                        if item.chunk_id not in superseded_ids
+                    ]
             return e5_ranked
 
-        question_tokens = self._tokens(question)
+        question_tokens = self._tokens(ranking_question)
         stopwords = {
             "about", "which", "what", "when", "where", "that", "with",
             "should", "would", "could", "does", "did", "the", "and",
@@ -196,11 +210,28 @@ class MockAnswerGenerationAdapter:
             item_tokens = self._tokens(f"{item.quote} {metadata_text}")
             return len(question_terms & item_tokens), len(item.quote)
 
-        return sorted(evidence, key=relevance, reverse=True)
+        lexical_ranked = sorted(evidence, key=relevance, reverse=True)
+        if asks_for_superseded:
+            superseded = [
+                item
+                for item in lexical_ranked
+                if item.status == "superseded"
+                or "superseded" in item.quote.casefold()
+                or "replaced" in item.quote.casefold()
+                or "استبدل" in normalize_arabic(item.quote).casefold()
+            ]
+            if superseded:
+                superseded_ids = {item.chunk_id for item in superseded}
+                return superseded + [
+                    item
+                    for item in lexical_ranked
+                    if item.chunk_id not in superseded_ids
+                ]
+        return lexical_ranked
 
     @classmethod
     def _is_conflict_question(cls, question: str) -> bool:
-        normalized = unicodedata.normalize("NFC", question.casefold())
+        normalized = normalize_arabic(question).casefold()
         markers = (
             "compare", "comparison", "contrast", "contradict",
             "conflict", "قارن", "مقارنة", "التناقض", "المتعارض",

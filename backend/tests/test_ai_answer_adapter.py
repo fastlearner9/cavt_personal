@@ -174,6 +174,39 @@ def test_mock_superseded_question_prefers_superseded_passage() -> None:
     assert [claim.chunk_ids for claim in result.claims] == [[119]]
 
 
+def test_mock_arabic_superseded_question_prefers_superseded_passage() -> None:
+    unrelated_superseded = _evidence(
+        7,
+        quote=(
+            "Synthetic record 7. Status is superseded. Partner is Partner Alpha. "
+            "This fixture describes filing requirements."
+        ),
+    )
+    unrelated_superseded.status = "superseded"
+    superseded = _evidence(
+        119,
+        quote="Synthetic contradiction: procurement approval was superseded.",
+    )
+    superseded.status = "superseded"
+    approved = _evidence(
+        1,
+        quote=(
+            "The latest approved procurement procedure requires supplier "
+            "verification."
+        ),
+    )
+    approved.status = "approved"
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="ما السجل الذي يذكر أن اعتماد المشتريات استُبدل؟",
+        locale="ar",
+        evidence=[unrelated_superseded, approved, superseded],
+    )
+
+    assert [claim.chunk_ids for claim in result.claims] == [[119]]
+
+
 def test_mock_filing_suggestion_uses_fields_from_guide_evidence() -> None:
     report = FilingReport(
         document_id="R1",

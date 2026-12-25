@@ -365,6 +365,36 @@ def _assert_no_restricted_details(
     )
 
 
+@pytest.mark.parametrize(
+    "query",
+    (
+        "Compare the record stating approval is still pending with the archived "
+        "decision that says it was replaced.",
+        "قارن بين السجل الذي يصف الموافقة بأنها مسودة والقرار المؤرشف "
+        "الذي يذكر استبدالها.",
+    ),
+)
+def test_postgres_bilingual_conflict_answer_cites_both_sources(
+    permission_context: PermissionContext,
+    query: str,
+) -> None:
+    context = permission_context
+    response = context.client.post(
+        "/api/ask",
+        headers=_headers(context.user_ids["cavt-staff-two"]),
+        json={"task": "search", "question": query, "locale": "en"},
+    )
+
+    assert response.status_code == 200
+    citations = {
+        citation["document_id"]: citation["quote"]
+        for citation in response.json()["citations"]
+    }
+    assert {"SYN-117", "SYN-119"} <= citations.keys()
+    assert "still draft" in citations["SYN-117"]
+    assert "was superseded" in citations["SYN-119"]
+
+
 @pytest.mark.parametrize("username", USERNAMES)
 @pytest.mark.parametrize("record_id", RESTRICTED_IDS)
 @pytest.mark.parametrize("surface", SURFACES)

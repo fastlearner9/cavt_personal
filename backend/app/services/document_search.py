@@ -12,7 +12,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.ai.search import AIQueryEmbeddingAdapter
 from app.auth import document_access_condition
 from app.models import Chunk, Document
-from app.text_normalization import normalize_arabic
+from app.text_normalization import arabic_search_aliases, normalize_arabic
 from app.config import settings
 
 
@@ -192,23 +192,23 @@ class DocumentSearchService:
                 Chunk.normalized_text,
             )
             configs = ("arabic", "english", "simple")
-            matches = []
-            ranks = []
-            for config_name in configs:
-                config = literal_column(f"'{config_name}'")
-                document_vector = func.to_tsvector(config, searchable_text)
-                query_vector = func.plainto_tsquery(config, normalized_query)
-                matches.append(document_vector.op("@@")(query_vector))
-                ranks.append(func.ts_rank_cd(document_vector, query_vector))
-            rank = ranks[0] + ranks[1] + ranks[2]
         else:
             normalized_query = query.casefold()
             searchable_text = Chunk.normalized_text
-            text_search_config = literal_column("'simple'")
-            document_vector = func.to_tsvector(text_search_config, searchable_text)
-            query_vector = func.plainto_tsquery(text_search_config, normalized_query)
-            rank = func.ts_rank_cd(document_vector, query_vector)
-            matches = [document_vector.op("@@")(query_vector)]
+            configs = ("simple",)
+        matches = []
+        ranks = []
+        query_variants = (normalized_query, *arabic_search_aliases(query))
+        for config_name in configs:
+            config = literal_column(f"'{config_name}'")
+            document_vector = func.to_tsvector(config, searchable_text)
+            for query_variant in query_variants:
+                query_vector = func.plainto_tsquery(config, query_variant)
+                matches.append(document_vector.op("@@")(query_vector))
+                ranks.append(func.ts_rank_cd(document_vector, query_vector))
+        rank = ranks[0]
+        for query_rank in ranks[1:]:
+            rank = rank + query_rank
         statement = (
             select(
                 Chunk.id.label("chunk_id"),

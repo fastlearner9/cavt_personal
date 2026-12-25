@@ -14,32 +14,20 @@ created or replaced here.
 
 ## Phase B — Citation diagnosis
 
-The 30-question diagnostic run found 19 failures. Classification before code
-changes: 4 retrieval misses, 13 wrong or empty passage/citation failures,
-2 restricted extra-citation cases, 0 scorer bugs, and 0 wrong expectations.
-The full question-level table is in
+The 30-question commit replay located the Arabic recall regression at
+`34149e6`, the Phase A2 corpus update. Subsequent answer-selection, title
+indexing, and RRF commits did not change Arabic recall. The latest B/C
+diagnostic and five failure examples are recorded in
 `backend/eval/PHASE_B_DIAGNOSIS.md`.
 
 ## Phase C — Evidence and retrieval fixes
 
-Change 1: offline E5 sentence scoring with title text and exact-marker/prior
-identity precedence. Before: citations 9/29 (31.03%), contradictions 0/2.
-After: citations 10/29 (34.48%), contradictions 1/2, answer p95 445.9 ms.
-
-Change 2: restricted/private abstention, superseded-first selection, strong
-title matching, and prior-version identity mapping. Before: citations 10/29
-(34.48%), contradictions 1/2, answer p95 445.9 ms. After: citations 11/27
-(40.74%), contradictions 1/2, answer p95 388.6 ms.
-
-Change 3: title text was added to normalized/full-text chunk indexing. Before:
-overall recall 0.84, citations 11/27, answer p95 388.6 ms. After: overall
-recall 0.84, citations 11/27, answer p95 392.6 ms. It did not improve the
-measured tuning metrics.
-
-Change 4: RRF vector weight changed from 1.0 to 1.25. Before: overall recall
-0.84, citations 11/27, answer p95 392.6 ms. After: overall recall 0.84,
-citations 11/27, answer p95 460.6 ms. It did not improve the measured tuning
-metrics and will be monitored rather than presented as an improvement.
+Arabic-to-English search aliases and normalized superseded evidence selection
+were added without changing the scorer or expectations. On the frozen 30
+questions, the latest `make eval-phase3` run measured recall@5 1.0 in both
+languages, citations 17/27, both contradictions 2/2, leakage 0, abstention
+2/2, and answer p95 466.6 ms. Ten questions still fail citation selection;
+the exact breakdown is in the Phase B diagnosis.
 
 ## Phase D — Holdout checkpoint
 
@@ -49,17 +37,17 @@ will start only after the user supplies that file.
 
 ## Summary
 
-Latest full suite: **818 passed, 1 skipped, 0 failed**. The Surya test is
+Latest full suite: **821 passed, 1 skipped, 0 failed**. The Surya test is
 skipped because Surya and its licensed weights are not installed. Offline
 PostgreSQL bootstrap, 100-request permission-aware load, browser demo flows,
 and the eight-page Tesseract benchmark were also exercised.
 
-The 30-question paraphrase baseline meets its recall, leakage, and latency
-targets, but **strict citation correctness is only 31.03%**. OCR CER is above
-43% on both quality groups. The committed 60-question manifest fails audit.
-Docker configuration parses, but Docker daemon access is denied here, so
-container startup and reboot recovery remain unverified. This is not
-production-ready.
+The latest tuning run meets recall, leakage, contradiction, abstention, and
+latency targets, but **strict citation correctness is 17/27 (62.96%)**.
+OCR CER is above 43% on both quality groups. The committed 60-question
+manifest fails audit. Docker configuration parses, but Docker daemon access
+is denied here, so container startup and reboot recovery remain unverified.
+This is not production-ready.
 
 All evaluation records are synthetic. Gemini and hosted services were
 disabled; evaluation and model loading were offline.
@@ -87,7 +75,8 @@ Intended role rule: normal corpus records remain direct-granted to
 Therefore `cavt-staff-two` can read normal records through the staff role.
 The 15 restricted records remain excluded from normal role grants.
 
-New tuning baseline after `make eval-phase3`:
+Historical post-A2 tuning snapshot at commit `34149e6` (superseded by the
+latest Phase B/C recheck below):
 
 | Language | Recall@5 | MRR | Citations | Abstention | Leakage | Answer p50 | Answer p95 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -120,7 +109,7 @@ New tuning baseline after `make eval-phase3`:
 Command: `make test`
 
 ```text
-818 passed, 1 skipped, 4 warnings in 23.10s
+821 passed, 1 skipped, 4 warnings in 19.23s
 SKIPPED [1] tests/test_ocr_browser.py:35:
 Surya is not installed; licence and weights are unverified
 ```
@@ -225,37 +214,36 @@ missing required behavior categories=0
 The failing question IDs are emitted by the command. The manifest is not
 treated as a valid evaluation set.
 
-### Curated 30-question paraphrase baseline
+### Curated 30-question tuning set — latest Phase B/C recheck
 
-Command: `make eval-phase3`. This was run once on the isolated PostgreSQL/E5
-path, before tuning; it has no tuning or held-out subset. It was not rerun,
-and no expected answers were changed.
+Command: `make eval-phase3`, using the isolated PostgreSQL/E5 path and frozen
+`questions_phase3.jsonl`. The Phase D holdout was not run and no expected
+answers were changed.
 
 | Language | Questions | Recall@5 | MRR | Strict citations | Answer p50 | Answer p95 |
 |---|---:|---:|---:|---:|---:|---:|
-| Arabic | 15 | 0.6923 | 0.6410 | 3/14 (21.43%) | 66.1 ms | 336.8 ms |
-| English | 15 | 1.0000 | 0.8472 | 8/13 (61.54%) | 70.8 ms | 464.2 ms |
-| Overall | 30 | 0.8400 | 0.7400 | 11/27 (40.74%) | 68.3 ms | 460.6 ms |
+| Arabic | 15 | 1.0000 | 0.8487 | 9/14 (64.29%) | 319.9 ms | 486.4 ms |
+| English | 15 | 1.0000 | 0.8472 | 8/13 (61.54%) | 77.8 ms | 457.5 ms |
+| Overall | 30 | 1.0000 | 0.8480 | 17/27 (62.96%) | 299.6 ms | 466.6 ms |
 
-Other measured outcomes: abstention **2/2**, restricted leakage **0**, both
-contradictory sources cited **1/2**, and superseded-as-latest violations **0**.
-Lexical recall@5 on this same paraphrase set was **0.00**.
+Other measured outcomes: abstention **2/2**, restricted leakage **0**, and
+both contradictory sources cited **2/2**.
 
 | Target | Result |
 |---|---|
-| Recall@5 ≥ 0.85 | Overall 0.84 fail; Arabic 0.6923 fail, English 1.0 pass |
-| Citation correctness 100% | **Fail:** 11/27 (40.74%) |
+| Recall@5 ≥ 0.85 | Pass: Arabic 1.0, English 1.0 |
+| Citation correctness 100% | **Fail:** 17/27 (62.96%) |
 | Leakage 0 | Pass: 0 |
-| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 464.2 ms |
+| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 486.4 ms |
 
-Post-A2 failed question IDs: `CAVT-P3-003`, `004`, `008–011`, `013–017`,
-`019`, `021–027`. Failure causes are preserved by the evaluator.
+Current failed question IDs: `CAVT-P3-004`, `009–011`, `014–019`. They are
+citation-selection failures, not retrieval misses. The historical lexical
+comparison and commit-by-commit measurements are documented in
+`backend/eval/PHASE_B_DIAGNOSIS.md`.
 
-The comparison above is on the same 30 paraphrased questions. It shows the
-hybrid path's 0.84 recall@5 versus 0.00 for the old lexical matcher. Citation
-metrics apply only to the extractive-answer pipeline, not the lexical search
-alone. The two systems must not be compared using the different 60-question
-sets.
+Citation metrics apply to the extractive-answer pipeline. The comparison
+uses the same 30 frozen paraphrased questions; it does not use or replace the
+external holdout.
 
 The committed 60-question manifest and the programmatically generated
 60-question set used by `make eval` are separate datasets. An earlier
@@ -354,13 +342,13 @@ host was physically disconnected from the network.
 
 ## Remaining issues
 
-1. Strict citation correctness (40.74%) and contradiction handling (1/2) need
-   substantial improvement before relying on answers.
+1. Strict citation correctness remains incomplete at 17/27 (62.96%); both
+   contradiction questions passed in the latest tuning run.
 2. The legacy 60-question manifest remains inconsistent and must be corrected
    only after factual review of each expectation.
 3. Arabic OCR CER remains 43–44%; human verification is required.
-4. Per-language answer p50 values were not retained in the one-pass baseline;
-   they are reported as unavailable rather than inferred.
+4. The latest tuning run measured answer p50 at 319.9 ms for Arabic and
+   77.8 ms for English; these are not load-test percentiles.
 5. Surya remains untested/skipped; this was intentionally not installed.
 6. Docker startup and reboot recovery are blocked by Docker socket permissions.
 7. Offline flags and zero external browser requests were verified, but a

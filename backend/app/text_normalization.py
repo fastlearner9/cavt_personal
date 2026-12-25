@@ -14,6 +14,22 @@ PERSIAN_DIGITS = str.maketrans(
     "۰۱۲۳۴۵۶۷۸۹",
     "0123456789",
 )
+ARABIC_ENGLISH_SEARCH_ALIASES = (
+    ("القرار المؤرشف", ("archived decision",)),
+    ("اعتماد المشتريات", ("procurement approval",)),
+    ("المشتريات", ("procurement",)),
+    ("الموافقه", ("approval",)),
+    ("اعتماد", ("approval",)),
+    ("استبدل", ("superseded", "replaced")),
+    ("مسوده", ("draft",)),
+    ("ملخصات الخدمه", ("service reports",)),
+    ("ملخصات", ("reports", "summaries")),
+    ("الخدمه", ("service",)),
+    ("مره", ("monthly", "frequency")),
+    ("تعديل", ("changes", "amendment")),
+    ("يوافق", ("approve", "sign-off")),
+    ("الاتفاق", ("agreement",)),
+)
 
 
 def normalize_arabic(text: str) -> str:
@@ -26,3 +42,15 @@ def normalize_arabic(text: str) -> str:
     normalized = normalized.replace("ة", "ه")
     normalized = re.sub(r"\s+", " ", normalized).strip()
     return normalized
+
+
+def arabic_search_aliases(text: str) -> tuple[str, ...]:
+    normalized = normalize_arabic(text).casefold()
+    return tuple(
+        dict.fromkeys(
+            alias
+            for phrase, aliases in ARABIC_ENGLISH_SEARCH_ALIASES
+            if phrase in normalized
+            for alias in aliases
+        )
+    )

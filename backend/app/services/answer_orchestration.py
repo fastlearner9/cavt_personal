@@ -28,6 +28,7 @@ from app.services.document_search import (
     SearchService,
 )
 from app.services.answer_evidence import build_answer_evidence
+from app.text_normalization import arabic_search_aliases
 
 
 class InvalidAnswerGenerationOutput(RuntimeError):
@@ -112,6 +113,11 @@ class AnswerOrchestrationService:
                     "unanswerable",
                 }
             }
+            query_tokens.update(
+                token.casefold()
+                for alias in arabic_search_aliases(request.question)
+                for token in alias.split()
+            )
             top_text = search_results[0].text.casefold()
             if query_tokens and not any(
                 token in top_text
