@@ -9,7 +9,7 @@ counted as passed. The system is not production-ready.
 Command: `make test`
 
 ```text
-845 passed, 1 skipped, 4 warnings in 59.82s
+845 passed, 1 skipped, 4 warnings in 44.27s
 SKIPPED [1] tests/test_ocr_browser.py:35:
 Surya is not installed; licence and weights are unverified
 ```
@@ -188,6 +188,10 @@ Sample: [page 2 image](./backend/eval/ocr_sample.png). Ground truth:
   startup remain unverified. `make browser-test` blocked all non-loopback
   browser requests, and evaluation set offline model flags; these do not
   prove the host was physically disconnected.
+- Root Compose environment configuration is ignored by Git, and
+  `docker compose config --quiet` passed. `docker compose ps` could not reach
+  the Docker daemon because access to `/var/run/docker.sock` was denied;
+  `make demo` therefore could not be started or readiness-checked here.
 - Phase F checks: `make -n eval` selected only
   `eval/questions_phase3.jsonl`; it was not run after the holdout. Compose
   syntax validation passed with temporary validation-only environment values.

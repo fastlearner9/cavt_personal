@@ -10,19 +10,21 @@ Requirements: Docker Compose, a local Hugging Face cache containing
 `intfloat/multilingual-e5-small` and the pinned reranker model, and enough disk
 for the model files and PostgreSQL volume.
 
-For a new local database, create an ignored root `.env` with random credentials
-and start both services:
+For the existing local `cavt-db` volume, PostgreSQL's local demo password is
+`1234`. Create the ignored root `.env` once, then start both services:
 
 ```bash
-printf 'POSTGRES_PASSWORD=%s\nJWT_SECRET_KEY=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env
-make docker-up
+printf 'POSTGRES_PASSWORD=1234\nJWT_SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > .env
+chmod 600 .env
+make demo
 ```
 
-The app and database bind to loopback (`127.0.0.1:8000` and `127.0.0.1:5433`).
-First startup migrates the database and seeds 120 synthetic records; later
+`make demo` waits for `/api/ready` and prints the URL and demo usernames. The
+app and database bind to loopback (`127.0.0.1:8000` and `127.0.0.1:5433`).
+First startup migrates the database and seeds 125 synthetic records; later
 starts reuse the data. Gemini stays disabled and model loading is offline.
-For an existing database volume, the `POSTGRES_PASSWORD` value must match that
-volume. Stop with `make docker-down`.
+For any existing database volume, `POSTGRES_PASSWORD` must match that volume.
+Stop with `make docker-down`.
 
 For local-only demo login, use `cavt-staff` and the synthetic test password
 `1234`. The other seeded accounts are `cavt-reviewer`,
@@ -51,13 +53,12 @@ one-time holdout is `backend/eval/holdout_v2.jsonl`; do not rerun or tune on it.
 
 ## Startup and offline verification
 
-The one-command service start is `make docker-up` (Compose starts PostgreSQL
-and the API together). When Docker requires administrator access, run from
-the repository root:
+The one-command service start is `make demo`. When Docker requires
+administrator access, run from the repository root:
 
 ```bash
 sudo systemctl enable --now docker
-sudo docker compose up --build -d
+sudo --preserve-env=HOME make demo
 sudo docker compose ps
 curl --fail http://127.0.0.1:8000/api/health
 curl --fail http://127.0.0.1:8000/api/ready

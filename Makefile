@@ -1,4 +1,4 @@
-.PHONY: synthetic eval eval-check eval-legacy eval-audit eval-phase3 browser-test load-test bootstrap-test live-eval live-load live-browser test docker-up docker-down
+.PHONY: synthetic eval eval-check eval-legacy eval-audit eval-phase3 browser-test load-test bootstrap-test live-eval live-load live-browser test demo docker-up docker-down
 
 BACKEND_PYTHON := .venv/bin/python
 
@@ -57,6 +57,20 @@ test:
 	cd backend && HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
 		GEMINI_ENABLED=false ANSWER_MODE=extractive \
 		$(BACKEND_PYTHON) -m pytest -q -rs
+
+demo:
+	docker compose up --build -d
+	@ready=0; for attempt in $$(seq 1 90); do \
+		if curl --silent --fail http://127.0.0.1:8000/api/ready | grep -q '"ready":true'; then \
+			ready=1; break; \
+		fi; \
+		sleep 2; \
+	done; \
+	if [ "$$ready" != "1" ]; then \
+		echo "CAVT did not become ready; inspect with: docker compose logs app"; \
+		exit 1; \
+	fi
+	@printf '\nCAVT is ready: http://127.0.0.1:8000\nDemo password: 1234 (local synthetic data only)\nUsers: cavt-staff, cavt-staff-two, cavt-reviewer, cavt-load-observer\n'
 
 docker-up:
 	docker compose up --build

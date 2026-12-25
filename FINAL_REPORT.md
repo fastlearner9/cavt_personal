@@ -60,5 +60,6 @@ institutional approval or production security review.
 Reproduce the measured suites with `make test`, `make eval`, `make eval-check`,
 `make load-test`, and `make browser-test`. The latest tuning measurement used
 commit `d502260`; `make test` and browser/load checks were repeated afterward.
-The commit for the final doc/UI/browser-test updates is recorded in Git.
-Holdout v3 has not been supplied or run.
+Start the local demo with `make demo`; the local seeded accounts use password
+`1234`: `cavt-staff`, `cavt-staff-two`, `cavt-reviewer`, and
+`cavt-load-observer`. Holdout v3 has not been supplied or run.
