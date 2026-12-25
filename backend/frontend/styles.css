@@ -113,6 +113,7 @@ input::placeholder, textarea::placeholder { color: #a4afbf; }
 .record-info strong, .record-info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .record-info strong { color: #3b4961; font-size: 11px; }
 .record-info span { margin-top: 3px; color: #97a2b3; font-size: 9px; }
+.followup-evidence { flex-basis: 100%; color: #69778d; font-size: 10px; line-height: 1.5; }
 .answer-output { margin-top: 19px; }
 .answer-card { padding: 17px; border: 1px solid #dfe7f7; border-radius: 11px; background: #f9fbff; }
 .answer-meta { display: flex; align-items: center; justify-content: space-between; color: #77859b; font-size: 10px; }

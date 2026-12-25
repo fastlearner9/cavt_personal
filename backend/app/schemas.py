@@ -151,6 +151,20 @@ class DocumentVersionResponse(BaseModel):
     date: Date | None
 
 
+class AskCitation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    document_id: StrictInt | StrictStr
+    reference: str | None
+    page: PositiveInt
+    title: str
+    source: DocumentSource | None
+    status: str | None
+    version: str | None = None
+    quote: str
+
+
 class FollowUpResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -158,6 +172,9 @@ class FollowUpResponse(BaseModel):
     reference: str | None
     title: str
     due_date: Date | None
+    status: str | None
+    uncertain: bool
+    evidence: AskCitation | None
 
 
 class AskRequest(BaseModel):
@@ -181,20 +198,6 @@ class AskRequest(BaseModel):
         if self.task == "filing" and self.document_id is None:
             raise ValueError("Filing requests require document_id.")
         return self
-
-
-class AskCitation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: str
-    document_id: StrictInt | StrictStr
-    reference: str | None
-    page: PositiveInt
-    title: str
-    source: DocumentSource | None
-    status: str | None
-    version: str | None = None
-    quote: str
 
 
 class AskWarning(BaseModel):

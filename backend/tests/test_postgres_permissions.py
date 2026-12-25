@@ -442,6 +442,28 @@ def test_uploaded_docx_is_retrievable_by_paraphrase(
     assert "Vehicle-Logs" in uploaded_document["citation_text"]
 
 
+def test_followup_list_includes_authorized_evidence_and_uncertain_status(
+    permission_context: PermissionContext,
+) -> None:
+    context = permission_context
+    response = context.client.get(
+        "/api/followups",
+        headers=_headers(context.user_ids["cavt-staff"]),
+    )
+
+    assert response.status_code == 200
+    followup = next(
+        item
+        for item in response.json()
+        if item["reference"] == "SYN-124"
+    )
+    assert followup["status"] == "unknown"
+    assert followup["uncertain"] is True
+    assert followup["due_date"] == "2026-07-15"
+    assert followup["evidence"]["document_id"] == "SYN-124"
+    assert "رد مرتبط أو تأكيد للإغلاق" in followup["evidence"]["quote"]
+
+
 def _headers(user_id: int) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(user_id)}"}
 
