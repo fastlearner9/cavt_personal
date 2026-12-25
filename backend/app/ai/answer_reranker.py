@@ -9,7 +9,8 @@ from app.ai.answer import AnswerEvidence, AnswerGenerationError
 RERANKER_MODEL = "Horizon-Labs/multilingual-reranker-small"
 RERANKER_REVISION = "71cee4be46041e0d204350b57189e5903fe735e1"
 RERANKER_ONNX_FILE = "onnx/model_quantized.onnx"
-RERANKER_MIN_SCORE = 0.005
+RERANKER_MIN_SCORE = 0.2
+RERANKER_CONFLICT_MIN_SCORE = 0.01
 RERANKER_MAX_LENGTH = 384
 RERANKER_BATCH_SIZE = 32
 

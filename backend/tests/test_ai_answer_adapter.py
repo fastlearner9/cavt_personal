@@ -130,6 +130,35 @@ def test_mock_adapter_preserves_cross_encoder_reranker_order() -> None:
     assert [claim.chunk_ids for claim in result.claims] == [[7]]
 
 
+def test_mock_adapter_does_not_override_reranker_with_title_overlap() -> None:
+    title_match = _evidence(
+        6,
+        quote="The previous schedule was filed in the archive.",
+    ).model_copy(
+        update={
+            "reranker_score": 0.2,
+            "metadata": {
+                "title": "Training report filing guide",
+                "reference": "REF-6",
+            },
+        }
+    )
+    supported = _evidence(
+        7,
+        quote="Training reports are filed in /Demo/Training/Reports.",
+    ).model_copy(update={"reranker_score": 0.9})
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="Where are training reports filed?",
+        locale="en",
+        evidence=[title_match, supported],
+    )
+
+    assert result.answer == supported.quote
+    assert [claim.chunk_ids for claim in result.claims] == [[7]]
+
+
 def test_mock_conflict_answer_cites_two_different_status_passages() -> None:
     draft = _evidence(
         117,
@@ -152,6 +181,27 @@ def test_mock_conflict_answer_cites_two_different_status_passages() -> None:
     assert "was superseded" in result.answer
     assert result.state == "conflict"
     assert [claim.chunk_ids for claim in result.claims] == [[117], [119]]
+
+
+def test_mock_conflict_does_not_pair_different_topics() -> None:
+    draft = _evidence(
+        117,
+        quote="The vehicle inspection permit remains a draft.",
+        ).model_copy(update={"status": "draft", "reranker_score": 0.9})
+    superseded = _evidence(
+        119,
+        quote="The procurement approval procedure was superseded.",
+        ).model_copy(update={"status": "superseded", "reranker_score": 0.8})
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="Compare the vehicle permit draft with the old procurement decision.",
+        locale="en",
+        evidence=[draft, superseded],
+    )
+
+    assert result.state == "insufficient"
+    assert result.claims == []
 
 
 def test_mock_conflict_answer_handles_arabic_compare_question() -> None:

@@ -30,6 +30,7 @@ from app.services.document_search import (
 )
 from app.services.answer_evidence import build_answer_evidence
 from app.ai.answer_reranker import (
+    RERANKER_CONFLICT_MIN_SCORE,
     RERANKER_MIN_SCORE,
     CrossEncoderAnswerReranker,
 )
@@ -124,12 +125,28 @@ class AnswerOrchestrationService:
             item.evidence.model_copy(deep=True)
             for item in hydrated
         ]
+        low_confidence = False
         if self._answer_reranker is not None:
             evidence, best_score = self._answer_reranker.rerank(
                 request.question,
                 evidence,
             )
-            if best_score < RERANKER_MIN_SCORE:
+            low_confidence = best_score < RERANKER_MIN_SCORE
+            paired_status_evidence = (
+                any(
+                    item.status in {"draft", "pending"}
+                    or "draft" in item.quote.casefold()
+                    or "مسودة" in item.quote
+                    for item in evidence
+                )
+                and any(
+                    item.status == "superseded"
+                    or "superseded" in item.quote.casefold()
+                    or "استبدل" in item.quote
+                    for item in evidence
+                )
+            )
+            if low_confidence and not paired_status_evidence:
                 return self._empty_response(
                     state="insufficient",
                     answer=self._not_found_answer(request.locale),
@@ -157,6 +174,29 @@ class AnswerOrchestrationService:
             evidence_by_chunk_id,
             request.locale,
         )
+        if low_confidence:
+            conflict_claim_ids = {
+                chunk_id
+                for claim in result.claims
+                for chunk_id in claim.chunk_ids
+            }
+            conflict_scores = [
+                evidence_by_chunk_id[chunk_id].reranker_score or 0.0
+                for chunk_id in conflict_claim_ids
+            ]
+            if (
+                result.state != "conflict"
+                or len(conflict_scores) < 2
+                or any(
+                    score < RERANKER_CONFLICT_MIN_SCORE
+                    for score in conflict_scores
+                )
+            ):
+                return self._empty_response(
+                    state="insufficient",
+                    answer=self._not_found_answer(request.locale),
+                    started_at=started_at,
+                )
 
         referenced_ids = {
             chunk_id

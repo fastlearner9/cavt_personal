@@ -115,7 +115,7 @@ class MockAnswerGenerationAdapter:
                 key=lambda item: item.reranker_score or 0.0,
                 reverse=True,
             )
-            if asks_for_superseded:
+            if asks_for_superseded and not self._is_conflict_question(question):
                 superseded = [
                     item
                     for item in ranked
@@ -134,29 +134,9 @@ class MockAnswerGenerationAdapter:
             return ranked
 
         question_tokens = self._tokens(ranking_question)
-        title_matches: list[AnswerEvidence] = []
-        title_ids: set[int] = set()
-        stopwords = {
-            "which", "what", "when", "where", "that", "with", "should",
-            "would", "could", "does", "did", "the", "and", "for", "from",
-            "هذا", "هذه", "إلى", "على", "من", "ما", "أي",
-        }
-        title_terms = question_tokens - stopwords
-        for item in evidence:
-            title = item.metadata.title if item.metadata and item.metadata.title else ""
-            title_tokens = self._tokens(title)
-            if len(title_terms & title_tokens) >= 2:
-                title_matches.append(item)
-                title_ids.add(item.chunk_id)
-        if title_matches:
-            title_match_ids = title_ids
-            return title_matches + [
-                item for item in evidence if item.chunk_id not in title_match_ids
-            ]
-
         e5_ranked = self._score_with_e5(ranking_question, evidence)
         if e5_ranked is not None:
-            if asks_for_superseded:
+            if asks_for_superseded and not self._is_conflict_question(question):
                 superseded = [
                     item
                     for item in e5_ranked
@@ -176,6 +156,26 @@ class MockAnswerGenerationAdapter:
                         if item.chunk_id not in superseded_ids
                     ]
             return e5_ranked
+
+        title_matches: list[AnswerEvidence] = []
+        title_ids: set[int] = set()
+        stopwords = {
+            "which", "what", "when", "where", "that", "with", "should",
+            "would", "could", "does", "did", "the", "and", "for", "from",
+            "هذا", "هذه", "إلى", "على", "من", "ما", "أي",
+        }
+        title_terms = question_tokens - stopwords
+        for item in evidence:
+            title = item.metadata.title if item.metadata and item.metadata.title else ""
+            title_tokens = self._tokens(title)
+            if len(title_terms & title_tokens) >= 2:
+                title_matches.append(item)
+                title_ids.add(item.chunk_id)
+        if title_matches:
+            title_match_ids = title_ids
+            return title_matches + [
+                item for item in evidence if item.chunk_id not in title_match_ids
+            ]
 
         question_tokens = self._tokens(ranking_question)
         stopwords = {
@@ -263,37 +263,36 @@ class MockAnswerGenerationAdapter:
         ranked = self._ranked_evidence(question, evidence)
         selected_items = [ranked[0]]
         if self._is_conflict_question(question):
-            draft = next(
-                (
-                    item
-                    for item in evidence
-                    if item.status in {"draft", "pending"}
-                    or "draft" in item.quote.casefold()
-                    or "مسودة" in item.quote
-                ),
-                None,
-            )
-            superseded = next(
-                (
-                    item
-                    for item in evidence
-                    if item.status == "superseded"
-                    or "superseded" in item.quote.casefold()
-                    or "استبدل" in item.quote
-                ),
-                None,
-            )
-            if draft is not None and superseded is not None:
-                ranked_by_chunk = {
-                    item.chunk_id: item
-                    for item in ranked
-                }
-                conflict_items = [
-                    ranked_by_chunk.get(draft.chunk_id, draft),
-                    ranked_by_chunk.get(superseded.chunk_id, superseded),
-                ]
-                if self._same_topic(*conflict_items):
-                    selected_items = conflict_items
+            drafts = [
+                item
+                for item in ranked
+                if item.status in {"draft", "pending"}
+                or "draft" in item.quote.casefold()
+                or "مسودة" in item.quote
+            ]
+            superseded_items = [
+                item
+                for item in ranked
+                if item.status == "superseded"
+                or "superseded" in item.quote.casefold()
+                or "استبدل" in item.quote
+            ]
+            matching_pairs = [
+                (draft, superseded)
+                for draft in drafts
+                for superseded in superseded_items
+                if draft.chunk_id != superseded.chunk_id
+                and self._same_topic(draft, superseded)
+            ]
+            if matching_pairs:
+                selected_items = list(matching_pairs[0])
+            else:
+                return AnswerGenerationResult(
+                    answer="",
+                    state="insufficient",
+                    claims=[],
+                    warnings=[],
+                )
 
         answer = " ".join(item.quote for item in selected_items)
         weak_chunk_ids = [
