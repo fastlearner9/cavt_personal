@@ -149,6 +149,73 @@ def generate() -> list[dict]:
         record["reply_required"] = True
         record["due_date"] = "2026-12-31"
 
+    protected_ids = {
+        "SYN-001",
+        "SYN-002",
+        "SYN-003",
+        "SYN-007",
+        "SYN-012",
+        "SYN-104",
+        "SYN-106",
+        "SYN-114",
+        "SYN-117",
+        "SYN-118",
+        "SYN-119",
+        "SYN-120",
+    }
+    records[3]["language"] = "ar"
+    records[4]["language"] = "ar"
+    records[0]["version"] = "3"
+    records[2]["status"] = "superseded"
+    records[6]["status"] = "approved"
+    records[117]["language"] = "en"
+
+    generic_topics = (
+        ("IT incident", "security", "الخدمات التقنية"),
+        ("Vehicle use", "operations", "المركبات"),
+        ("Office supplies", "administration", "المستلزمات"),
+        ("Safety inspection", "facilities", "السلامة"),
+        ("Visitor access", "security", "الزيارة"),
+        ("Records retention", "legal", "الوثائق"),
+        ("Meeting minutes", "governance", "اجتماعات"),
+        ("Travel authorization", "operations", "السفر"),
+    )
+    for record in records:
+        external_id = record["external_id"]
+        acl = record["acl"]
+        is_normal_record = (
+            set(acl["users"]) == {"cavt-staff", "cavt-reviewer"}
+            and not acl["roles"]
+        )
+        if external_id in protected_ids or not is_normal_record:
+            continue
+        index = int(external_id.removeprefix("SYN-"))
+        topic_en, department, topic_ar = generic_topics[(index - 1) % len(generic_topics)]
+        serial = 100 + index * 7
+        record["department"] = department
+        record["partner"] = None
+        record["status"] = (
+            "approved"
+            if index % 5 == 0
+            else "draft"
+            if index % 7 == 0
+            else "superseded"
+        )
+        if record["language"] == "ar":
+            record["title"] = f"{topic_ar} {index}"
+            record["body"] = (
+                f"سجل اصطناعي {index} يتعلق بـ{topic_ar}. الرقم المرجعي {serial}. "
+                f"المسؤول هو فريق {department}. تم تحديث الحالة في "
+                f"{2026 + index % 3}-٠{1 + index % 9}-١٥."
+            )
+        else:
+            record["title"] = f"Synthetic {topic_en.lower()} record {index}"
+            record["body"] = (
+                f"Synthetic {topic_en.lower()} record {index}. Reference {serial}. "
+                f"Owner is the {department} team. Review date "
+                f"{2026 + index % 3}-{1 + index % 9:02d}-15."
+            )
+
     return records
 
 

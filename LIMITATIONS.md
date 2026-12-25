@@ -6,9 +6,10 @@
   four ACL mismatches, 45 expected-record/category mismatches, 23 query
   language mismatches, four cross-language flag mismatches, and two unsupported
   scanned-page cases.
-- The separate 30-question paraphrase baseline was run once without tuning.
-  Recall@5 was 0.86, but post-fix strict citation correctness was only
-  10/29 (34.48%), and both contradictory sources were cited in 1/2 cases.
+- The separate 30-question tuning baseline after Phase A2 was run once.
+  Overall recall@5 was 0.84, with English 1.0 and Arabic 0.6923. Strict
+  citation correctness was 9/29 (31.03%), and both contradictory sources were
+  cited in 0/2 cases.
 - Arabic OCR remains poor on synthetic pages: character error rate was 43.41%
   for clean pages and 44% for low-quality pages. Do not rely on OCR text
   without human verification.

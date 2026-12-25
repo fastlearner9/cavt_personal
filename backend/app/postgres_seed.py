@@ -210,6 +210,22 @@ def seed() -> dict:
                         permission="read",
                     )
                 )
+            if set(record["acl"]["users"]) == {"cavt-staff", "cavt-reviewer"}:
+                for role_name in ("staff", "reviewer"):
+                    acl_role = session.scalar(
+                        select(Role).where(Role.name == role_name)
+                    )
+                    if acl_role is None:
+                        raise ValueError(
+                            f"Synthetic normal-record ACL role is missing: {role_name}"
+                        )
+                    session.add(
+                        DocumentRoleACL(
+                            document_id=document.id,
+                            role_id=acl_role.id,
+                            permission="read",
+                        )
+                    )
             created += 1
 
     with Session(engine) as session:

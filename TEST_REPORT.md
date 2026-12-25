@@ -14,13 +14,13 @@ created or replaced here.
 
 ## Summary
 
-Latest full suite: **815 passed, 1 skipped, 0 failed**. The Surya test is
+Latest full suite: **817 passed, 1 skipped, 0 failed**. The Surya test is
 skipped because Surya and its licensed weights are not installed. Offline
 PostgreSQL bootstrap, 100-request permission-aware load, browser demo flows,
 and the eight-page Tesseract benchmark were also exercised.
 
 The 30-question paraphrase baseline meets its recall, leakage, and latency
-targets, but **strict citation correctness is only 34.48%**. OCR CER is above
+targets, but **strict citation correctness is only 31.03%**. OCR CER is above
 43% on both quality groups. The committed 60-question manifest fails audit.
 Docker configuration parses, but Docker daemon access is denied here, so
 container startup and reboot recovery remain unverified. This is not
@@ -28,6 +28,37 @@ production-ready.
 
 All evaluation records are synthetic. Gemini and hosted services were
 disabled; evaluation and model loading were offline.
+
+## Phase A2 — Synthetic corpus quality
+
+The corpus generator now replaces generic templated records with distinct
+synthetic topics in Arabic and English. The following metadata/text changes
+were factual corrections:
+
+- `SYN-001` version changed from `1` to `3` to match its passage.
+- `SYN-003` status changed from `approved` to `superseded`; `SYN-007` status
+  is `approved` and supersedes `SYN-003`.
+- `SYN-118` language changed from Arabic to English.
+- `SYN-004` and `SYN-005` language fields were varied to preserve at least
+  40 Arabic records after the `SYN-118` correction.
+
+Protected records `SYN-001`, `SYN-002`, `SYN-012`, `SYN-104`, `SYN-106`,
+`SYN-114`, `SYN-117`, `SYN-118`, `SYN-119`, and `SYN-120` retained their
+specified text or safety fixture. `SYN-003` was metadata-fixed but its tuning
+passage text was not changed.
+
+Intended role rule: normal corpus records remain direct-granted to
+`cavt-staff` and `cavt-reviewer`, while staff/reviewer role grants also apply.
+Therefore `cavt-staff-two` can read normal records through the staff role.
+The 15 restricted records remain excluded from normal role grants.
+
+New tuning baseline after `make eval-phase3`:
+
+| Language | Recall@5 | MRR | Citations | Abstention | Leakage | Answer p50 | Answer p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Arabic | 0.6923 | 0.6410 | 3/15 | 1/1 | 0 | 67.1 ms | 83.9 ms |
+| English | 1.0000 | 0.8472 | 6/14 | 1/1 | 0 | 72.1 ms | 87.4 ms |
+| Overall | 0.8400 | 0.7400 | 9/29 | 2/2 | 0 | 68.8 ms | 83.9 ms |
 
 ## Environment
 
@@ -54,7 +85,7 @@ disabled; evaluation and model loading were offline.
 Command: `make test`
 
 ```text
-815 passed, 1 skipped, 4 warnings in 23.97s
+817 passed, 1 skipped, 4 warnings in 25.33s
 SKIPPED [1] tests/test_ocr_browser.py:35:
 Surya is not installed; licence and weights are unverified
 ```
@@ -167,26 +198,26 @@ and no expected answers were changed.
 
 | Language | Questions | Recall@5 | MRR | Strict citations | Answer p50 | Answer p95 |
 |---|---:|---:|---:|---:|---:|---:|
-| Arabic | 15 | 0.8846 | 0.7423 | 3/15 (20.00%) | 66.4 ms | 75.9 ms |
-| English | 15 | 0.8333 | 0.6806 | 7/14 (50.00%) | 69.2 ms | 78.6 ms |
-| Overall | 30 | 0.8600 | 0.7127 | 10/29 (34.48%) | 67.5 ms | 75.9 ms |
+| Arabic | 15 | 0.6923 | 0.6410 | 3/15 (20.00%) | 67.1 ms | 83.9 ms |
+| English | 15 | 1.0000 | 0.8472 | 6/14 (42.86%) | 72.1 ms | 87.4 ms |
+| Overall | 30 | 0.8400 | 0.7400 | 9/29 (31.03%) | 68.8 ms | 83.9 ms |
 
 Other measured outcomes: abstention **2/2**, restricted leakage **0**, both
-contradictory sources cited **1/2**, and superseded-as-latest violations **0**.
+contradictory sources cited **0/2**, and superseded-as-latest violations **0**.
 Lexical recall@5 on this same paraphrase set was **0.00**.
 
 | Target | Result |
 |---|---|
-| Recall@5 ≥ 0.85 | Overall 0.86; Arabic 0.8846 pass, English 0.8333 below target |
-| Citation correctness 100% | **Fail:** 10/29 (34.48%) |
+| Recall@5 ≥ 0.85 | Overall 0.84 fail; Arabic 0.6923 fail, English 1.0 pass |
+| Citation correctness 100% | **Fail:** 9/29 (31.03%) |
 | Leakage 0 | Pass: 0 |
-| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 78.6 ms |
+| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 87.4 ms |
 
-Post-fix failed question IDs: `CAVT-P3-003`, `004`, `008–011`, `013–019`,
-`021`, `023–027`. Failure causes are now preserved by the evaluator.
+Post-A2 failed question IDs: `CAVT-P3-003`, `004`, `008–011`, `013–017`,
+`019`, `021–027`. Failure causes are preserved by the evaluator.
 
 The comparison above is on the same 30 paraphrased questions. It shows the
-hybrid path's 0.86 recall@5 versus 0.00 for the old lexical matcher. Citation
+hybrid path's 0.84 recall@5 versus 0.00 for the old lexical matcher. Citation
 metrics apply only to the extractive-answer pipeline, not the lexical search
 alone. The two systems must not be compared using the different 60-question
 sets.
@@ -288,7 +319,7 @@ host was physically disconnected from the network.
 
 ## Remaining issues
 
-1. Strict citation correctness (34.48%) and contradiction handling (1/2) need
+1. Strict citation correctness (31.03%) and contradiction handling (0/2) need
    substantial improvement before relying on answers.
 2. The legacy 60-question manifest remains inconsistent and must be corrected
    only after factual review of each expectation.

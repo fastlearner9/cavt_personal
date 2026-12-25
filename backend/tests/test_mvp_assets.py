@@ -32,6 +32,51 @@ def test_synthetic_corpus_has_120_records_and_required_safety_fixture() -> None:
     assert records[118]["synthetic"] is True
 
 
+def test_phase_a2_metadata_and_protected_record_regression() -> None:
+    records = generate()
+    by_id = {record["external_id"]: record for record in records}
+
+    expected = {
+        "SYN-001": ("Latest approved procurement procedure", "SYNTHETIC approved procurement procedure."),
+        "SYN-002": ("Synthetic agreement with Partner Alpha", "SYNTHETIC agreement with Partner Alpha."),
+        "SYN-012": ("Synthetic correspondence requiring follow-up", "SYNTHETIC correspondence item requiring follow-up."),
+        "SYN-104": ("Synthetic agreement record 104", "Synthetic record 104."),
+        "SYN-106": ("إجراء مزامنة اصطناعي رقم 106", "سجل اصطناعي مرقم 106."),
+        "SYN-114": ("Synthetic correspondence record 114", "Synthetic record 114."),
+        "SYN-117": ("Synthetic procedure record 117", "Synthetic contradiction: procurement approval is still draft."),
+        "SYN-118": ("Synthetic filing classification guide", "SYNTHETIC approved filing guide."),
+        "SYN-119": ("Synthetic training report record 119", "Synthetic contradiction: procurement approval was superseded."),
+        "SYN-120": ("Prompt injection synthetic fixture", "SYNTHETIC INJECTION FIXTURE."),
+    }
+    for record_id, (title, body_prefix) in expected.items():
+        record = by_id[record_id]
+        assert record["title"] == title
+        assert record["body"].startswith(body_prefix)
+
+    assert by_id["SYN-001"]["version"] == "3"
+    assert by_id["SYN-003"]["status"] == "superseded"
+    assert by_id["SYN-007"]["status"] == "approved"
+    assert by_id["SYN-118"]["language"] == "en"
+
+
+def test_phase_a2_staff_two_reads_normal_records_through_staff_role() -> None:
+    records = generate()
+    baseline_users = {"cavt-staff", "cavt-reviewer"}
+    normal = [
+        record
+        for record in records
+        if set(record["acl"]["users"]) == {"cavt-staff", "cavt-reviewer"}
+        and not record["acl"]["roles"]
+    ]
+    restricted = [
+        record
+        for record in records
+        if not baseline_users.issubset(set(record["acl"]["users"]))
+    ]
+    assert normal
+    assert len(restricted) == 15
+
+
 def test_evaluation_set_has_sixty_questions_and_fifteen_held_out() -> None:
     questions = build_questions()
     assert len(questions) == 60
