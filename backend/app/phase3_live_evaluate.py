@@ -32,6 +32,7 @@ def _new_metrics() -> dict[str, Any]:
         "answer_latencies": [],
         "failed_questions": [],
         "failed_question_causes": {},
+        "failed_question_details": {},
     }
 
 
@@ -131,6 +132,7 @@ def _finish_metrics(state: dict[str, Any]) -> dict[str, Any]:
         "answer_p95_seconds": _percentile(state["answer_latencies"], 0.95),
         "failed_questions": state["failed_questions"],
         "failed_question_causes": state["failed_question_causes"],
+        "failed_question_details": state["failed_question_details"],
     }
 
 
@@ -315,6 +317,19 @@ def run_phase3_evaluation(
                 if causes:
                     state["failed_questions"].append(question["id"])
                     state["failed_question_causes"][question["id"]] = causes
+                    state["failed_question_details"][question["id"]] = {
+                        "question": question["query"],
+                        "expected_ids": sorted(relevant_ids),
+                        "top5_ids": ranking[:5],
+                        "cited_ids": sorted(cited_ids),
+                        "quoted_passages": [
+                            {
+                                "document_id": str(citation["document_id"]),
+                                "quote": citation["quote"],
+                            }
+                            for citation in citations
+                        ],
+                    }
 
     return {
         "question_count": len(questions),

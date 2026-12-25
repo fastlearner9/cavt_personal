@@ -12,6 +12,14 @@ and selected a second, differently labelled source for conflict questions.
 `eval/holdout_v2.jsonl` is not present in this repository and will not be
 created or replaced here.
 
+## Phase B — Citation diagnosis
+
+The 30-question diagnostic run found 19 failures. Classification before code
+changes: 4 retrieval misses, 13 wrong or empty passage/citation failures,
+2 restricted extra-citation cases, 0 scorer bugs, and 0 wrong expectations.
+The full question-level table is in
+`backend/eval/PHASE_B_DIAGNOSIS.md`.
+
 ## Summary
 
 Latest full suite: **817 passed, 1 skipped, 0 failed**. The Surya test is
