@@ -37,16 +37,51 @@ Install the pinned environment and run the test/demo checks:
 python3 -m venv backend/.venv
 backend/.venv/bin/pip install -r backend/requirements.lock.txt
 make test
-make eval-phase3
+make eval
 make load-test
 make browser-test
 ```
 
-The current evaluation datasets are deliberately separate: the 30-question
-frozen tuning set is `backend/eval/questions_phase3.jsonl`; the immutable
-one-time holdout is `backend/eval/holdout_v2.jsonl`. Do not rerun or tune on the
-holdout. The legacy 60-question manifest is retained for audit/provenance and
-is not the active evaluation dataset.
+`make eval` uses exactly the frozen 30-question tuning set
+`backend/eval/questions_phase3.jsonl`; `make eval-phase3` is an alias.
+`make eval-audit` is diagnostic-only for the retired legacy 60-question
+manifest. The immutable one-time holdout is `backend/eval/holdout_v2.jsonl`;
+do not rerun or tune on it.
+
+## Startup and offline verification
+
+The one-command service start is `make docker-up` (Compose starts PostgreSQL
+and the API together). When Docker requires administrator access, run from
+the repository root:
+
+```bash
+sudo systemctl enable --now docker
+sudo docker compose up --build -d
+sudo docker compose ps
+curl --fail http://127.0.0.1:8000/api/health
+curl --fail http://127.0.0.1:8000/api/ready
+```
+
+After a reboot, check Docker and start the same services with:
+
+```bash
+sudo systemctl status docker --no-pager
+sudo docker compose up -d
+sudo docker compose ps
+curl --fail http://127.0.0.1:8000/api/ready
+```
+
+For an offline check, first build and cache the app image and both model
+snapshots while connected. Then, from a local console, disconnect the host
+network (`sudo nmcli networking off`, or disable the network in the desktop),
+run `sudo docker compose up -d`, and check the health/readiness URLs above.
+Run `make browser-test` for a local search workflow. Restore networking with
+`sudo nmcli networking on`. Do not disable networking through a remote shell;
+the test host must retain access to loopback and Docker's local bridge.
+
+These are verification instructions, not proof of Docker reboot recovery or
+physically disconnected-network startup; those checks remain unverified in
+this environment.
 
 ## Project documents
 

@@ -9,7 +9,7 @@ counted as passed. The system is not production-ready.
 Command: `make test`
 
 ```text
-832 passed, 1 skipped, 4 warnings in 49.56s
+832 passed, 1 skipped, 4 warnings in 50.65s
 SKIPPED [1] tests/test_ocr_browser.py:35:
 Surya is not installed; licence and weights are unverified
 ```
@@ -21,8 +21,9 @@ environment was offline.
 ## Frozen tuning set — before holdout
 
 The latest recorded Phase C tuning run was on the frozen
-`backend/eval/questions_phase3.jsonl` at commit `e0b2657`. Command:
-`make eval-phase3`. Recorded output: recall@5 `1.0`, citations `26/27`,
+`backend/eval/questions_phase3.jsonl` at commit `e0b2657`. Its command was
+`make eval-phase3`; the current `make eval` selects that same dataset.
+Recorded output: recall@5 `1.0`, citations `26/27`,
 abstention `2/2`, leakage `0`, contradictions `2/2`, and answer p95
 `1.1071 s` overall / `2.6312 s` English. This is a prior tuning-set result,
 not the independent holdout result. It was not rerun after the holdout.
@@ -118,6 +119,15 @@ query shape and does not measure cold-start or peak RAM.
   startup remain unverified. `make browser-test` blocked all non-loopback
   browser requests, and evaluation set offline model flags; these do not
   prove the host was physically disconnected.
+- Phase F checks: `make -n eval` selected only
+  `eval/questions_phase3.jsonl`; it was not run after the holdout. Compose
+  syntax validation passed with temporary validation-only environment values.
+  `docker compose ps` could not inspect the daemon because access to
+  `/var/run/docker.sock` was denied. Startup and reboot commands are in the
+  README; run them with Docker administrator access to complete those checks.
 - The legacy 60-question manifest is not the active tuning/holdout set; its
   prior audit inconsistencies are not repaired by changing expected answers.
+- `make eval` now names the frozen 30-question tuning dataset. It was not
+  run after the one-time holdout because the holdout freeze forbids post-holdout
+  tuning.
 - No Surya test is counted as passed. No hosted provider calls were made.

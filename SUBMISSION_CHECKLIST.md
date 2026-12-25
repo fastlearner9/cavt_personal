@@ -12,7 +12,7 @@ are illustrative and require confirming the official deadline.
 | Live script with one T1–T6 scenario | **Done** | [`DEMO_SCRIPT.md`](./DEMO_SCRIPT.md) lists passing browser scenarios; `make browser-test` passed all six scenario assertions. |
 | Backup demo video using approved data | **Missing** | No recording was produced: the integrated browser remained hidden and the user could not reveal it. Organizer approval for the fictional guide/data is also not recorded. |
 | Browser evidence and test log | **Done** | Latest `make browser-test` exercised login, retrieval, citation display, restricted abstention, filing preview, reviewer decisions, three-user ACL-scoped search, RTL/mobile, and source hashes. Output is recorded in [`TEST_REPORT.md`](./TEST_REPORT.md). |
-| Setup instructions under 10 commands | **Done** | [`README.md`](./README.md); the documented `make docker-up` command starts the Compose database and app together. |
+| Setup instructions under 10 commands | **Done** | [`README.md`](./README.md); `make docker-up` starts the Compose database and app together. |
 | One-page architecture and flow | **Done** | [`ARCHITECTURE.md`](./ARCHITECTURE.md). |
 | Capacity and cost sheet | **Partial** | [`CAPACITY_AND_COST.md`](./CAPACITY_AND_COST.md) has measured local hardware, corpus size, DB footprint, load percentiles, and backup steps. Monthly infrastructure cost and growth estimates are not available. |
 | T1–T6 and evaluation results | **Partial** | Browser scenarios passed; the independent holdout result is 5/15 with 5 false answers and 50% strict citation correctness. Full per-question results are in [`HOLDOUT_RESULTS.md`](./HOLDOUT_RESULTS.md). |
