@@ -52,6 +52,7 @@ async def _search_scoped_to_library(page, query: str) -> dict:
           return {
             accessibleDocuments: documents.length,
             resultDocuments: documentIds.length,
+            resultDocumentIds: documentIds,
             unauthorizedIds: documentIds.filter((id) => !allowed.has(id)),
           };
         }""",
@@ -201,6 +202,65 @@ async def run(
             raise AssertionError("T2 did not show the actual source and status.")
         assert_sources_unchanged()
 
+        await page.locator(
+            '.example-question[data-task="agreements"]'
+        ).click()
+        if await page.locator("#task").input_value() != "agreements":
+            raise AssertionError("Partner agreement shortcut did not select its task.")
+        partner_search = await _search_scoped_to_library(
+            page,
+            await page.locator("#question").input_value(),
+        )
+        async with page.expect_response(
+            lambda response: response.url.endswith("/api/ask")
+        ) as partner_event:
+            await page.locator("#ask-submit").click()
+        partner_payload = await (await partner_event.value).json()
+        await _wait_for_answer(page)
+        partner_citations = partner_payload["citations"]
+        expected_partner_ids = {"SYN-121", "SYN-122", "SYN-123"}
+        if (
+            partner_payload["state"] != "answered"
+            or {item["document_id"] for item in partner_citations}
+            != expected_partner_ids
+            or any(item["date"] is None for item in partner_citations)
+        ):
+            raise AssertionError(
+                "Partner agreement did not cite the dated agreement, minutes, "
+                f"and correspondence: state={partner_payload['state']}, "
+                f"citations={partner_citations}, search={partner_search}"
+            )
+        if await page.locator(
+            "#answer-output .citation-source-meta"
+        ).count() != 3:
+            raise AssertionError("Partner timeline did not render all three sources.")
+        assert_sources_unchanged()
+
+        await page.locator("#language-toggle").click()
+        await page.locator(
+            '.example-question[data-task="agreements"]'
+        ).click()
+        async with page.expect_response(
+            lambda response: response.url.endswith("/api/ask")
+        ) as arabic_partner_event:
+            await page.locator("#ask-submit").click()
+        arabic_partner_payload = await (
+            await arabic_partner_event.value
+        ).json()
+        await _wait_for_answer(page)
+        if (
+            arabic_partner_payload["state"] != "answered"
+            or {item["document_id"] for item in arabic_partner_payload["citations"]}
+            != expected_partner_ids
+        ):
+            raise AssertionError(
+                "Arabic Partner Delta shortcut did not cite the dated evidence: "
+                f"{arabic_partner_payload['citations']}"
+            )
+        await page.locator("#language-toggle").click()
+        assert_sources_unchanged()
+
+        await page.locator("#task").select_option("search")
         await page.locator("#question").fill("SYN-104")
         async with page.expect_response(
             lambda response: response.url.endswith("/api/ask")
@@ -385,6 +445,11 @@ async def run(
         "t6_staff_accessible_documents": staff_scope["accessibleDocuments"],
         "t6_reviewer_accessible_documents": reviewer_scope["accessibleDocuments"],
         "t6_observer_accessible_documents": observer_scope["accessibleDocuments"],
+        "partner_summary_english": len(partner_citations) == 3,
+        "partner_summary_arabic": (
+            len(arabic_partner_payload["citations"]) == 3
+        ),
+        "partner_cited_document_ids": sorted(expected_partner_ids),
     }
 
 

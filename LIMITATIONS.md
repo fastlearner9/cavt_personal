@@ -9,9 +9,14 @@
   failure to retrieve the expected source for H2-05, and neither side of the
   contradiction fully cited in H2-07/H2-08. Five expected abstentions returned
   answers. These are known functional failures.
-- The prior Phase C tuning result recorded at `e0b2657` was 26/27 citations,
-  recall@5 1.0, abstention 2/2, leakage 0, and contradictions 2/2. It is a
-  tuning result, not a substitute for the worse independent holdout result.
+- The latest 70-question tuning run (`make eval`, code commit `d502260`)
+  measured recall@5 0.8286 overall (Arabic 0.6667, English 0.95),
+  strict citations 18/42, abstention 10/14, 4 false answers, 4 false
+  refusals, and leakage 0.
+- The separate 30-question check split was run once with `make eval-check`:
+  recall@5 0.60 overall (Arabic 0.40, English 1.0), strict citations 6/15,
+  abstention 6/6, 0 false answers, 5 false refusals, and leakage 0. No
+  tuning followed. See [`TEST_REPORT.md`](./TEST_REPORT.md).
 - The legacy 60-question manifest fails its audit and is not the active
   evaluation dataset. It has known permission, category, language, and scan
   evidence inconsistencies; expected answers were not changed.
@@ -21,7 +26,7 @@
 - E5 inference is local ONNX CPU. The model repository revision is not pinned
   in code. The cross-encoder revision is pinned; both require local cached
   model files for offline startup.
-- The 120-row corpus is measured with exact vector ordering and no approximate
+- The 125-record corpus is measured with exact vector ordering and no approximate
   vector index. Larger corpora and higher concurrency have not been tested.
 - The corrected eight-page Tesseract benchmark measured CER 34.88% on six
   clean pages and 0% on two low-quality pages. The low-quality result is based
@@ -31,8 +36,9 @@
 - Surya is not installed; its test is skipped, not passed.
 - Docker startup, service restart, and reboot recovery have not been verified
   in an environment with Docker daemon permissions. A physically disconnected
-  network startup has also not been demonstrated. Playwright blocked external
-  browser requests in the test run.
+  network startup has also not been demonstrated. The latest Playwright run
+  blocked external browser requests, which is not the same as a disconnected
+  host.
 - No organizer approval for the fictional guide or use of demo data, final
   slide deck, submission receipt, or judge-access check is recorded.
 

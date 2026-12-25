@@ -42,11 +42,12 @@ make load-test
 make browser-test
 ```
 
-`make eval` uses exactly the frozen 30-question tuning set
-`backend/eval/questions_phase3.jsonl`; `make eval-phase3` is an alias.
-`make eval-audit` is diagnostic-only for the retired legacy 60-question
-manifest. The immutable one-time holdout is `backend/eval/holdout_v2.jsonl`;
-do not rerun or tune on it.
+`make eval` runs the 70-question tuning split from
+`backend/eval/questions_judging_v1.jsonl`; `make eval-check` runs its separate
+30-question check split. Do not tune on the check split. `make eval-legacy`
+and its `make eval-phase3` alias run the retired 60-question manifest for
+diagnostics only. `make eval-audit` audits that legacy manifest. The immutable
+one-time holdout is `backend/eval/holdout_v2.jsonl`; do not rerun or tune on it.
 
 ## Startup and offline verification
 

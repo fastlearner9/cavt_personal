@@ -9,24 +9,56 @@ counted as passed. The system is not production-ready.
 Command: `make test`
 
 ```text
-832 passed, 1 skipped, 4 warnings in 51.39s
+845 passed, 1 skipped, 4 warnings in 59.82s
 SKIPPED [1] tests/test_ocr_browser.py:35:
 Surya is not installed; licence and weights are unverified
 ```
 
-Result: **passed 832, failed 0, skipped 1**. Warnings were Starlette/httpx
+Result: **passed 845, failed 0, skipped 1**. Warnings were Starlette/httpx
 and test-only short JWT-key deprecations. Gemini was disabled and the model
 environment was offline.
 
-## Frozen tuning set — before holdout
+## Frozen tuning set — 70 questions
 
-The latest recorded Phase C tuning run was on the frozen
-`backend/eval/questions_phase3.jsonl` at commit `e0b2657`. Its command was
-`make eval-phase3`; the current `make eval` selects that same dataset.
-Recorded output: recall@5 `1.0`, citations `26/27`,
-abstention `2/2`, leakage `0`, contradictions `2/2`, and answer p95
-`1.1071 s` overall / `2.6312 s` English. This is a prior tuning-set result,
-not the independent holdout result. It was not rerun after the holdout.
+Command: `make eval` (PostgreSQL 18 + pgvector, offline E5, 125 seeded records,
+15 restricted). The run completed on commit `d502260`; this is the tuning
+split, not the 30-question check split or either holdout.
+
+| Metric | Overall | Arabic (32) | English (38) |
+|---|---:|---:|---:|
+| Recall@5 | 0.8286 | 0.6667 | 0.9500 |
+| MRR | 0.6881 | 0.5056 | 0.8250 |
+| Strict citation correctness | 18/42 (0.4286) | 6/18 (0.3333) | 12/24 (0.5000) |
+| Abstention accuracy | 10/14 (0.7143) | 6/7 (0.8571) | 4/7 (0.5714) |
+| False answers / false refusals | 4 / 4 | 1 / 2 | 3 / 2 |
+| Leakage | 0 | 0 | 0 |
+| Answer p50 / p95 | 0.8573 / 1.5379 s | 0.9586 / 1.5885 s | 0.8182 / 1.3834 s |
+| Search p50 / p95 | 0.0346 / 0.0525 s | 0.0358 / 0.0713 s | 0.0341 / 0.0458 s |
+
+At the configured 0.2 threshold, the threshold scan reported 4 false answers
+and 4 false refusals. Targets are not met for citations, Arabic recall, or
+false answers/refusals.
+
+## Separate check split — 30 questions, one run
+
+Command: `make eval-check`; run once after the tuning code was frozen. No
+changes were made to questions, expectations, scorer, ranking, or thresholds
+after this measurement.
+
+| Metric | Overall | Arabic (18) | English (12) |
+|---|---:|---:|---:|
+| Recall@5 | 0.6000 | 0.4000 | 1.0000 |
+| MRR | 0.5667 | 0.4000 | 0.9000 |
+| Strict citation correctness | 6/15 (0.4000) | 2/10 (0.2000) | 4/5 (0.8000) |
+| Abstention accuracy | 6/6 (1.0000) | 3/3 (1.0000) | 3/3 (1.0000) |
+| False answers / false refusals | 0 / 5 | 0 / 5 | 0 / 0 |
+| Leakage | 0 | 0 | 0 |
+| Answer p50 / p95 | 0.8844 / 2.1744 s | 0.8856 / 2.9206 s | 0.7567 / 1.7270 s |
+| Search p50 / p95 | 0.0322 / 0.0704 s | 0.0322 / 0.1109 s | 0.0307 / 0.0496 s |
+
+Failed question IDs: `JDG-008`, `JDG-009`, `JDG-010`, `JDG-018`,
+`JDG-020`, `JDG-028`, `JDG-030`, `JDG-048`, `JDG-050`. Failures include
+retrieval misses and wrong/missing citations; no check-set tuning followed.
 
 ## Phase D — immutable holdout v2
 
@@ -57,11 +89,11 @@ application fix was made.
 
 ## Browser and load results
 
-Command: `make browser-test`
+Command: `make browser-test` (Playwright bundled Chromium)
 
 ```json
 {
-  "seed": {"documents": 120, "chunks": 120, "restricted_documents": 15},
+  "seed": {"documents": 125, "chunks": 125, "restricted_documents": 15},
   "t1_retrieval": "passed",
   "t2_grounding": "passed",
   "t3_permission": "passed",
@@ -69,12 +101,15 @@ Command: `make browser-test`
   "t5_reviewer_actions": "passed",
   "t6_role_scoped_search": "passed",
   "preview_statuses": {"1": "rejected", "2": "approved"},
-  "source_hash_checks": 9,
+  "partner_summary_english": true,
+  "partner_summary_arabic": true,
+  "partner_cited_document_ids": ["SYN-121", "SYN-122", "SYN-123"],
+  "source_hash_checks": 11,
   "source_hashes_unchanged": true,
   "external_requests_blocked": 0,
   "t6_users_checked": 3,
-  "t6_staff_accessible_documents": 110,
-  "t6_reviewer_accessible_documents": 110,
+  "t6_staff_accessible_documents": 115,
+  "t6_reviewer_accessible_documents": 115,
   "t6_observer_accessible_documents": 1,
   "arabic_direction": "rtl",
   "arabic_language": "ar",
@@ -82,10 +117,11 @@ Command: `make browser-test`
 }
 ```
 
-Latest command passed. An earlier browser attempt failed because the
-test-flow left the filing task selected after reviewer actions; the smoke flow
-now explicitly selects search for the observer session. No product answer or
-evaluation expectation was changed.
+Latest command passed. The English and Arabic agreement shortcuts returned
+dated citations for the agreement, meeting minutes, and correspondence. Browser
+tests also cover login, Arabic procurement search, quoted passage highlighting,
+reviewer reject/approve, prompt-injection content, role ACLs, source hashes,
+mobile width, and blocking external requests.
 
 Command: `make load-test`
 
@@ -97,8 +133,8 @@ Command: `make load-test`
   "errors": 0,
   "document_results_checked": 1373,
   "permission_violations": [],
-  "p50_seconds": 0.0736,
-  "p95_seconds": 0.0806,
+  "p50_seconds": 0.0759,
+  "p95_seconds": 0.0940,
   "target_p95_seconds": 3.0
 }
 ```
@@ -160,7 +196,7 @@ Sample: [page 2 image](./backend/eval/ocr_sample.png). Ground truth:
   README; run them with Docker administrator access to complete those checks.
 - The legacy 60-question manifest is not the active tuning/holdout set; its
   prior audit inconsistencies are not repaired by changing expected answers.
-- `make eval` now names the frozen 30-question tuning dataset. It was not
-  run after the one-time holdout because the holdout freeze forbids post-holdout
+- `make eval` runs the 70-question tuning split; `make eval-check` ran the
+  30-question check split once. The check results above were not used for
   tuning.
 - No Surya test is counted as passed. No hosted provider calls were made.

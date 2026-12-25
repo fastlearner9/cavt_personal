@@ -2,7 +2,7 @@
 
 ## Measured load
 
-Command: `make load-test` (fresh isolated PostgreSQL database; 120 synthetic
+Command: `make load-test` (fresh isolated PostgreSQL database; 125 synthetic
 records; 3 workers; 100 requests; Gemini disabled; local E5).
 
 ```json
@@ -12,8 +12,8 @@ records; 3 workers; 100 requests; Gemini disabled; local E5).
   "errors": 0,
   "document_results_checked": 1373,
   "permission_violations": [],
-  "p50_seconds": 0.0736,
-  "p95_seconds": 0.0806,
+  "p50_seconds": 0.0759,
+  "p95_seconds": 0.094,
   "target_p95_seconds": 3.0
 }
 ```
@@ -33,8 +33,8 @@ single-machine synthetic workload is not a capacity guarantee.
 | Python | 3.14.4 in `backend/.venv` |
 | PostgreSQL | 18; pgvector extension 1.0.0 |
 | OCR | Tesseract 5.5.0; `ara`, `eng`, and `osd` installed |
-| Seeded corpus | 120 documents, 120 chunks, 120 pages, 15 restricted |
-| `cavt_test` database | 10,163,903 bytes (120-document seeded database) |
+| Seeded corpus | 125 documents, 125 chunks, 125 pages, 15 restricted |
+| `cavt_test` database | 10,163,903 bytes (earlier 120-document seeded database) |
 | Documents table + indexes | 204,800 bytes |
 | Chunks table + indexes | 671,744 bytes |
 | Pages table + indexes | 114,688 bytes |

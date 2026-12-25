@@ -17,7 +17,9 @@ flowchart TD
   DB --> H
   H --> X["Pinned ONNX CPU sentence reranker"]
   X --> G["Extractive answer · validate evidence IDs"]
-  G --> UI["Answer · highlighted quote · source/status"]
+  G --> T["Agreement task · group authorized same-partner evidence by date"]
+  T --> C["Citations include exact quote, source, status, date, version"]
+  C --> UI["Answer · highlighted quote · source/status"]
   UI --> W["Filing preview"]
   W --> V["Assigned reviewer · simulated approve/reject"]
 ```
@@ -36,11 +38,17 @@ flowchart TD
   keyword weight `1.0`. PostgreSQL configs are Arabic/English/simple; Arabic
   aliases are applied. The search abstention cutoff is `0.016`.
 - [`AnswerOrchestrationService.ask`](./backend/app/services/answer_orchestration.py)
-  searches the top 10, rehydrates and rechecks access, then uses the pinned
+  searches the top 10, rehydrates and rechecks access,   then uses the pinned
   [`cross-encoder`](./backend/app/ai/answer_reranker.py) revision
   `71cee4be46041e0d204350b57189e5903fe735e1`. The CPU reranker uses max length
-  384, batch size 32, and abstains below `0.005`. Evidence IDs are validated
+  384, batch size 32, and the answer orchestration abstains below score `0.2`
+  except for the separately guarded paired-conflict path. Evidence IDs are validated
   before citations are returned.
+- For the `agreements` task, the extractive adapter can return up to three
+  retrieved, ACL-hydrated passages for the single partner named in the
+  question, ordered by document date. It does not retrieve outside the
+  authorized top 10. Citations expose source, status, date, version, and the
+  exact quoted passage.
 - [`FilingWorkflowService`](./backend/app/services/filing_workflow.py) keeps
   filing suggestions as reviewable previews; source files are not changed.
   The web client is plain HTML/CSS/JavaScript served by FastAPI, not the

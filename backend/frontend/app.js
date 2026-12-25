@@ -592,7 +592,8 @@
   for (const button of document.querySelectorAll(".example-question")) {
     button.addEventListener("click", () => {
       const locale = state.locale;
-      byId("question").value = button.dataset[`query${locale.toUpperCase()}`];
+      const queryKey = locale === "ar" ? "queryAr" : "queryEn";
+      byId("question").value = button.dataset[queryKey];
       byId("locale").value = locale;
       if (button.dataset.task) elements.task.value = button.dataset.task;
       byId("question").focus();
