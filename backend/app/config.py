@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     answer_mode: str = "extractive"
     gemini_enabled: bool = False
     embedding_mode: str = "disabled"
-    abstention_min_rrf_score: float = 0.02
+    abstention_min_rrf_score: float = 0.016
     ingestion_mode: str = "mock"
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-2.5-flash"

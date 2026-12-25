@@ -629,3 +629,72 @@ def test_postgres_permission_revocation_between_preview_and_confirmation(
 
     assert confirmation.status_code == 404
     assert confirmation.json() == {"detail": "Not Found"}
+
+
+def test_postgres_search_keeps_valid_keyword_only_result(
+    permission_context: PermissionContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context = permission_context
+    monkeypatch.setattr(settings, "abstention_min_rrf_score", 0.016)
+    query = "rarephrase keyword-only proof"
+    with context.session_factory.begin() as session:
+        user = User(
+            username="rrf-keyword-only-reader",
+            password_hash="synthetic-test-hash",
+        )
+        session.add(user)
+        session.flush()
+        document = Document(
+            source="shared",
+            source_record_id="RRF-KEYWORD-ONLY",
+            title="Synthetic keyword-only evidence",
+            document_type="memo",
+            owner_id=user.id,
+            version="1",
+            ingestion_status="success",
+        )
+        session.add(document)
+        session.flush()
+        session.add_all(
+            [
+                DocumentACL(
+                    document_id=document.id,
+                    user_id=user.id,
+                    permission="read",
+                ),
+                Chunk(
+                    document_id=document.id,
+                    page_number=1,
+                    chunk_index=0,
+                    original_text=(
+                        "Rarephrase keyword-only proof is a synthetic "
+                        "validated fact."
+                    ),
+                    normalized_text=(
+                        "rarephrase keyword-only proof is a synthetic "
+                        "validated fact."
+                    ),
+                    normalized_search_text=(
+                        "rarephrase keyword-only proof is a synthetic "
+                        "validated fact."
+                    ),
+                    embedding=[0.01] * 1024,
+                    embedding_384=None,
+                    weak_ocr=False,
+                ),
+            ]
+        )
+        user_id = user.id
+        expected_document_id = document.id
+
+    with context.session_factory() as session:
+        rows = DocumentSearchService(
+            session,
+            MultilingualE5QueryEmbeddingAdapter(),
+        ).search(query, user_id=user_id, limit=10)
+
+    assert len(rows) == 1
+    assert rows[0].document_id == expected_document_id
+    assert rows[0].text.startswith("Rarephrase keyword-only proof")
+    assert rows[0].relevance_score == pytest.approx(1 / 61)
