@@ -1,0 +1,30 @@
+{
+  "users": [
+    {
+      "username": "cavt-staff",
+      "roles": [
+        "staff"
+      ]
+    },
+    {
+      "username": "cavt-staff-two",
+      "roles": [
+        "staff"
+      ]
+    },
+    {
+      "username": "cavt-reviewer",
+      "roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "username": "cavt-load-observer",
+      "roles": []
+    }
+  ],
+  "roles": [
+    "staff",
+    "reviewer"
+  ]
+}
