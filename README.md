@@ -85,6 +85,7 @@ this environment.
 
 ## Project documents
 
+- [Final judge report](./FINAL_REPORT.md)
 - [Architecture and data flow](./ARCHITECTURE.md)
 - [Demo script T1–T6](./DEMO_SCRIPT.md)
 - [Submission checklist](./SUBMISSION_CHECKLIST.md)
