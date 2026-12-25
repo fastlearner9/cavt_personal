@@ -1,5 +1,12 @@
 (() => {
   const tokenKey = "cavt-demo-access-token";
+  const documentStatusLabels = {
+    approved: { en: "Approved", ar: "معتمد" },
+    draft: { en: "Draft", ar: "مسودة" },
+    superseded: { en: "Superseded", ar: "مستبدل" },
+    pending: { en: "Pending", ar: "قيد المراجعة" },
+    rejected: { en: "Rejected", ar: "مرفوض" },
+  };
   const translations = {
     en: {
       "PRIVATE DOCUMENT WORKSPACE": "PRIVATE DOCUMENT WORKSPACE",
@@ -26,6 +33,11 @@
       "Report to review": "Report to review",
       "Only documents you can access are listed.": "Only documents you can access are listed.",
       "Grounded in authorized records, not open-web search.": "Grounded in authorized records, not open-web search.",
+      "No supported answer was found in the records available to your account.": "No supported answer was found in the records available to your account.",
+      "Source": "Source",
+      "Status": "Status",
+      "Shared folder": "Shared folder",
+      "Not specified": "Not specified",
       "ACCESSIBLE RECORDS": "ACCESSIBLE RECORDS",
       "Your library": "Your library",
       "HUMAN REVIEW": "HUMAN REVIEW",
@@ -58,6 +70,11 @@
       "Report to review": "التقرير المطلوب مراجعته",
       "Only documents you can access are listed.": "تظهر هنا المستندات المصرح لك بالوصول إليها فقط.",
       "Grounded in authorized records, not open-web search.": "الإجابة مستندة إلى السجلات المصرح بها، وليست بحثاً مفتوحاً على الإنترنت.",
+      "No supported answer was found in the records available to your account.": "لم نعثر على إجابة مدعومة في السجلات المتاحة لحسابك.",
+      "Source": "المصدر",
+      "Status": "الحالة",
+      "Shared folder": "المجلد المشترك",
+      "Not specified": "غير محدد",
       "ACCESSIBLE RECORDS": "السجلات المتاحة",
       "Your library": "مكتبتك",
       "HUMAN REVIEW": "مراجعة بشرية",
@@ -372,7 +389,20 @@
     meta.append(node("span", "answer-state", result.state));
     meta.append(node("span", "", result.elapsed_ms == null ? "" : `${result.elapsed_ms} ms`));
     card.append(meta);
-    card.append(node("p", "answer-text", result.answer || "No supported answer was found in the records available to your account."));
+    if (result.state === "insufficient" && !result.answer?.trim()) {
+      const noAnswer = node(
+        "p",
+        "no-answer-state",
+        translations[byId("locale").value]["No supported answer was found in the records available to your account."],
+      );
+      noAnswer.setAttribute("role", "status");
+      noAnswer.setAttribute("dir", "auto");
+      card.append(noAnswer);
+    } else if (result.answer?.trim()) {
+      const answerText = node("p", "answer-text", result.answer);
+      answerText.setAttribute("dir", "auto");
+      card.append(answerText);
+    }
     if (result.preview) {
       const filing = node("div", "citation");
       filing.append(node("div", "citation-title", "Filing suggestion · pending human review"));
@@ -389,7 +419,26 @@
       for (const citation of result.citations) {
         const item = node("div", "citation");
         item.append(node("div", "citation-title", `${citation.id} · ${citation.title} · page ${citation.page}`));
-        item.append(node("p", "citation-quote", citation.quote));
+        const locale = byId("locale").value;
+        const source = citation.source === "diwan"
+          ? "DIWAN"
+          : citation.source === "shared"
+            ? translations[locale]["Shared folder"]
+            : translations[locale]["Not specified"];
+        const status = citation.status
+          ? documentStatusLabels[citation.status]?.[locale] || citation.status
+          : translations[locale]["Not specified"];
+        const details = node(
+          "p",
+          "citation-source-meta",
+          `${translations[locale]["Source"]}: ${source} · ${translations[locale]["Status"]}: ${status}`,
+        );
+        details.setAttribute("dir", "auto");
+        item.append(details);
+        const quote = node("p", "citation-quote");
+        quote.setAttribute("dir", "auto");
+        quote.append(node("mark", "citation-highlight", citation.quote));
+        item.append(quote);
         citations.append(item);
       }
       card.append(citations);

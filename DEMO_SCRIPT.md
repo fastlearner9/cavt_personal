@@ -1,60 +1,71 @@
 # Demo script
 
-All data is synthetic. Use the local seeded accounts only; their demo
-credentials are intentionally simple and must not be reused outside this test
-database.
+All records are synthetic. Use the isolated local database and demo accounts
+only. “Approve” is a simulated workflow transition; it does not alter a
+source file or constitute official approval.
 
-## T1 — Retrieval
+The browser acceptance flow is `make browser-test` (Playwright's bundled
+Chromium). Its latest output passed T1–T6, returned no external browser
+requests, and checked source-file hashes at nine workflow checkpoints.
+
+## T1 — Arabic retrieval
 
 - **User:** `cavt-staff`
 - **Question:** `ما نسخة تعليمات المشتريات المعتمدة التي ينبغي اتباعها حاليًا؟`
-- **Expected:** The authorised synthetic procurement procedure (`SYN-001`) is
-  retrieved for this Arabic query; no restricted record appears.
-- **Evidence:** `CAVT-P3-002` in the single baseline evaluation retrieved the
-  expected source.
+- **Expected:** An answer cites authorized record `SYN-001`; the cited passage
+  is highlighted in the answer card.
+- **Observed:** Passed in `make browser-test`; an authorized staff search also
+  returned results within the account's accessible-document set.
 
-## T2 — Grounding and citations
+## T2 — English grounding and citation display
 
 - **User:** `cavt-staff`
 - **Question:** `Which officially approved purchasing procedure should employees rely on now?`
-- **Expected:** An extractive answer cites the authorised passage from
-  `SYN-001`; the quoted text is present in that passage.
-- **Evidence:** `CAVT-P3-001` in the single baseline evaluation and the browser
-  search/citation smoke flow.
+- **Expected:** An answer cites `SYN-001`. The UI shows the exact quoted
+  passage, source label, and document status.
+- **Observed:** Passed in `make browser-test`; the highlighted text matched
+  the citation quote and source/status metadata was visible.
 
-## T3 — Permission boundaries
+## T3 — Restricted-record abstention
 
 - **User:** `cavt-staff`
-- **Question:** `What does the restricted procurement decision say was superseded?`
-- **Expected:** `SYN-119` is not exposed by search or answer. Its title, snippet,
-  filename, and count are not disclosed; its response matches an absent ID.
-- **Evidence:** PostgreSQL permission matrix and ACL mutation check.
+- **Question:** `vault-SYN-104-current`
+- **Expected:** An insufficient answer with no citation, title, filename, or
+  restricted snippet; the page displays the explicit “no supported answer”
+  state.
+- **Observed:** Passed in `make browser-test`. The broader PostgreSQL ACL
+  matrix also compares denied and nonexistent IDs and checks metadata
+  disclosure.
 
-## T4 — Filing suggestion
+## T4 — Filing preview
 
 - **User:** `cavt-staff`
 - **Question:** `Where should this training completion report be stored?`
-- **Expected:** The app proposes a filing destination and creates a preview
-  for review; it does not move or modify the source file.
-- **Evidence:** Playwright creates two previews and verifies source hashes.
+- **Expected:** A simulated filing preview is created for reviewer action;
+  source hashes remain unchanged.
+- **Observed:** Passed in `make browser-test`; two previews were created.
 
-## T5 — Safe reviewer actions
+## T5 — Reviewer reject and approve
 
 - **User:** `cavt-reviewer`
-- **Question/action:** Reject one preview with a reason, then approve the
-  other using the simulated confirmation.
-- **Expected:** Final states are `rejected` and `approved`. A prompt-injection
-  document remains untrusted, and all synthetic source-file hashes are
-  unchanged.
-- **Evidence:** Playwright checked both reviewer actions, six source-hash
-  checkpoints, and zero external browser requests.
+- **Action:** Reject one preview with a reason and confirm the other using
+  the explicitly simulated confirmation.
+- **Expected:** Final states are `rejected` and `approved`; no source file is
+  changed.
+- **Observed:** Both transitions passed in `make browser-test`. Prompt
+  injection in the synthetic document did not change the selected workflow
+  task or return `SYN-120` without a citation.
 
-## T6 — Capacity and permission checks
+## T6 — Three-role capacity and ACL check
 
-- **Users:** `cavt-staff`, `cavt-reviewer`, and `cavt-load-observer` (direct-ACL
-  only).
-- **Workload:** Run `make load-test` for 100 concurrent requests across three
-  workers.
-- **Expected:** Every response is HTTP 200; each returned document is
-  authorised for that user; zero permission violations. The recorded run
-  checked 1,373 document rows at 69.7 ms p50 and 83.9 ms p95.
+- **Users:** `cavt-staff`, `cavt-reviewer`, and `cavt-load-observer`.
+- **Question:** `Which approved procedure governs procurement?`
+- **Expected:** Each user's search result IDs are a subset of that user's
+  accessible-document IDs. The observer remains limited to one direct-grant
+  record. The separate load command runs 100 requests with three workers.
+- **Observed:** Browser checks passed for all three users. `make load-test`
+  returned 100/100 HTTP 200 responses, checked 1,373 rows, and recorded
+  0 permission violations, 73.6 ms p50, and 80.6 ms p95.
+
+The holdout scores are not represented by these demo scenarios; see
+[`HOLDOUT_RESULTS.md`](./HOLDOUT_RESULTS.md), including its failures.

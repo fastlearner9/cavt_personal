@@ -1,40 +1,60 @@
 # CAVT AI Documentation Officer
 
-Offline-first, bilingual prototype for searching synthetic records, returning
-extractive answers with citations, and routing filing suggestions through a
-reviewer. It is a hackathon demo, not a production document-management system.
+Offline-first bilingual demo for searching synthetic records, returning
+extractive answers with source citations, and routing filing suggestions
+through human review. This is not a production document-management system.
 
-## Run with Docker
+## Run the demo
 
-Requires Docker Compose and a cached `intfloat/multilingual-e5-small` model in
-`~/.cache/huggingface`. For a **new local database**, create an ignored root
-`.env` with random credentials:
+Requirements: Docker Compose, a local Hugging Face cache containing
+`intfloat/multilingual-e5-small` and the pinned reranker model, and enough disk
+for the model files and PostgreSQL volume.
+
+For a new local database, create an ignored root `.env` with random credentials
+and start both services:
 
 ```bash
 printf 'POSTGRES_PASSWORD=%s\nJWT_SECRET_KEY=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env
 make docker-up
 ```
 
-If reusing an existing PostgreSQL volume, `POSTGRES_PASSWORD` must match that
-volume's actual password. The app migrates the schema and seeds 120 synthetic
-records on first startup; repeated starts preserve existing data. It binds the
-API and database to loopback, uses the cached model offline, and keeps Gemini
-disabled. After initial setup, start both services with `make docker-up`.
+The app and database bind to loopback (`127.0.0.1:8000` and `127.0.0.1:5433`).
+First startup migrates the database and seeds 120 synthetic records; later
+starts reuse the data. Gemini stays disabled and model loading is offline.
+For an existing database volume, the `POSTGRES_PASSWORD` value must match that
+volume. Stop with `make docker-down`.
 
-## Run tests and measurements
+For local-only demo login, use `cavt-staff` and the synthetic test password
+`1234`. The other seeded accounts are `cavt-reviewer`,
+`cavt-staff-two`, and `cavt-load-observer`. These credentials must never be
+reused elsewhere. Do not put real documents or real credentials in the demo.
 
-Create the pinned virtualenv and configure `backend/.env` with a loopback
-PostgreSQL `*_test` database and a private JWT key. Then:
+## Development and verification
+
+Install the pinned environment and run the test/demo checks:
 
 ```bash
 python3 -m venv backend/.venv
 backend/.venv/bin/pip install -r backend/requirements.lock.txt
 make test
-make eval
+make eval-phase3
 make load-test
 make browser-test
 ```
 
-See [TEST_REPORT.md](./TEST_REPORT.md) for measured results and open issues,
-[DEMO_SCRIPT.md](./DEMO_SCRIPT.md) for T1–T6 scenarios, and
-[LIMITATIONS.md](./LIMITATIONS.md) before presenting the demo.
+The current evaluation datasets are deliberately separate: the 30-question
+frozen tuning set is `backend/eval/questions_phase3.jsonl`; the immutable
+one-time holdout is `backend/eval/holdout_v2.jsonl`. Do not rerun or tune on the
+holdout. The legacy 60-question manifest is retained for audit/provenance and
+is not the active evaluation dataset.
+
+## Project documents
+
+- [Architecture and data flow](./ARCHITECTURE.md)
+- [Demo script T1–T6](./DEMO_SCRIPT.md)
+- [Submission checklist](./SUBMISSION_CHECKLIST.md)
+- [Capacity and cost](./CAPACITY_AND_COST.md)
+- [Test report](./TEST_REPORT.md)
+- [Holdout results](./HOLDOUT_RESULTS.md)
+- [Limitations](./LIMITATIONS.md)
+- [Six-month roadmap proposal](./ROADMAP.md)

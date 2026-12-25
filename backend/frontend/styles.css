@@ -110,10 +110,13 @@ input::placeholder, textarea::placeholder { color: #a4afbf; }
 .answer-meta { display: flex; align-items: center; justify-content: space-between; color: #77859b; font-size: 10px; }
 .answer-state { padding: 4px 7px; border-radius: 20px; color: #3563d5; background: #eaf0ff; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
 .answer-text { margin: 12px 0; color: #34425a; font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.no-answer-state { margin: 12px 0 0; padding: 11px 12px; border: 1px solid #f0dfb8; border-radius: 8px; color: #75551b; background: #fff9eb; font-size: 12px; line-height: 1.65; }
 .citation-list { display: grid; gap: 8px; margin-top: 13px; }
 .citation { padding: 10px 11px; border-left: 2px solid #8da7f5; border-radius: 0 7px 7px 0; background: #fff; }
 .citation-title { color: #3654a0; font-size: 10px; font-weight: 700; }
+.citation-source-meta { margin: 4px 0 0; color: #8793a7; font-size: 9px; }
 .citation-quote { margin: 5px 0 0; color: #68758a; font-size: 10px; line-height: 1.55; }
+.citation-highlight { padding: 1px 2px; border-radius: 2px; color: inherit; background: #fff0a8; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .answer-warning, .error-box { margin-top: 11px; padding: 10px 11px; border-radius: 7px; color: #895b20; background: #fff7e9; font-size: 10px; line-height: 1.5; }
 .error-box { color: #9c3d45; background: #fff2f1; }
 .review-item { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 10px; border: 1px solid #edf0f5; border-radius: 8px; text-align: left; color: #42516a; background: white; font-size: 10px; }

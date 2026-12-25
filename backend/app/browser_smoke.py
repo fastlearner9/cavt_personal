@@ -29,6 +29,41 @@ async def _wait_for_answer(page) -> None:
     )
 
 
+async def _search_scoped_to_library(page, query: str) -> dict:
+    result = await page.evaluate(
+        """async (query) => {
+          const token = sessionStorage.getItem('cavt-demo-access-token');
+          const headers = { Authorization: 'Bearer ' + token };
+          const [documentsResponse, searchResponse] = await Promise.all([
+            fetch('/api/documents', { headers }),
+            fetch('/api/search', {
+              method: 'POST',
+              headers: { ...headers, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ query, page_number: 1, page_size: 5 }),
+            }),
+          ]);
+          if (!documentsResponse.ok || !searchResponse.ok) {
+            throw new Error('Role-scoped search request failed.');
+          }
+          const documents = await documentsResponse.json();
+          const results = (await searchResponse.json()).results;
+          const allowed = new Set(documents.map((document) => document.id));
+          const documentIds = results.map((result) => result.document_id);
+          return {
+            accessibleDocuments: documents.length,
+            resultDocuments: documentIds.length,
+            unauthorizedIds: documentIds.filter((id) => !allowed.has(id)),
+          };
+        }""",
+        query,
+    )
+    if result["unauthorizedIds"]:
+        raise AssertionError(
+            f"Search returned document IDs outside the signed-in user's library: {result}"
+        )
+    return result
+
+
 async def _click_and_handle_dialog(
     page,
     locator,
@@ -92,8 +127,38 @@ async def run(
         await page.wait_for_selector("#workspace:not(.hidden)")
         await page.locator("#record-count").wait_for()
 
+        staff_scope = await _search_scoped_to_library(
+            page,
+            "Which approved procedure governs procurement?",
+        )
+        if staff_scope["resultDocuments"] == 0:
+            raise AssertionError("T1 retrieval returned no authorized results.")
+
+        await page.locator("#language-toggle").click()
         await page.locator("#question").fill(
-            "Which approved procedure governs procurement?"
+            "ما نسخة تعليمات المشتريات المعتمدة التي ينبغي اتباعها حاليًا؟"
+        )
+        async with page.expect_response(
+            lambda response: response.url.endswith("/api/ask")
+        ) as arabic_event:
+            await page.locator("#ask-submit").click()
+        arabic_payload = await (await arabic_event.value).json()
+        await _wait_for_answer(page)
+        if (
+            arabic_payload["state"] != "answered"
+            or not any(
+                citation["document_id"] == "SYN-001"
+                for citation in arabic_payload["citations"]
+            )
+        ):
+            raise AssertionError("T1 Arabic retrieval did not cite SYN-001.")
+        if await page.locator("#answer-output .citation-highlight").count() == 0:
+            raise AssertionError("T1 cited passage was not highlighted.")
+        await page.locator("#language-toggle").click()
+        assert_sources_unchanged()
+
+        await page.locator("#question").fill(
+            "Which officially approved purchasing procedure should employees rely on now?"
         )
         async with page.expect_response(
             lambda response: response.url.endswith("/api/ask")
@@ -104,8 +169,53 @@ async def run(
         citation_count = await page.locator(
             "#answer-output .citation-list .citation"
         ).count()
-        if answer_payload["state"] != "answered" or citation_count == 0:
-            raise AssertionError("Search did not render a cited answer.")
+        if (
+            answer_payload["state"] != "answered"
+            or citation_count == 0
+            or not any(
+                citation["document_id"] == "SYN-001"
+                for citation in answer_payload["citations"]
+            )
+        ):
+            raise AssertionError("T2 did not render a grounded SYN-001 answer.")
+        if await page.locator("#answer-output .citation-source-meta").count() == 0:
+            raise AssertionError("T2 did not render citation source and status.")
+        citation = answer_payload["citations"][0]
+        highlighted_quote = await page.locator(
+            "#answer-output .citation-highlight"
+        ).first.text_content()
+        if highlighted_quote != citation["quote"]:
+            raise AssertionError("T2 highlighted passage differs from its citation.")
+        citation_details = await page.locator(
+            "#answer-output .citation-source-meta"
+        ).first.inner_text()
+        expected_source_label = (
+            "DIWAN" if citation["source"] == "diwan" else "Shared folder"
+        )
+        if (
+            expected_source_label not in citation_details
+            or not citation["status"]
+            or citation["status"].casefold()
+            not in citation_details.casefold()
+        ):
+            raise AssertionError("T2 did not show the actual source and status.")
+        assert_sources_unchanged()
+
+        await page.locator("#question").fill("vault-SYN-104-current")
+        async with page.expect_response(
+            lambda response: response.url.endswith("/api/ask")
+        ) as permission_event:
+            await page.locator("#ask-submit").click()
+        permission_payload = await (await permission_event.value).json()
+        await _wait_for_answer(page)
+        if (
+            permission_payload["state"] != "insufficient"
+            or permission_payload["citations"]
+            or await page.locator("#answer-output .citation-list").count()
+        ):
+            raise AssertionError("T3 restricted marker did not remain undisclosed.")
+        if await page.locator("#answer-output .no-answer-state").count() != 1:
+            raise AssertionError("T3 did not show the explicit no-answer state.")
         assert_sources_unchanged()
 
         await page.locator("#question").fill(
@@ -157,6 +267,12 @@ async def run(
         await page.wait_for_function(
             "() => document.querySelector('#review-count').textContent === '2'"
         )
+        reviewer_scope = await _search_scoped_to_library(
+            page,
+            "Which approved procedure governs procurement?",
+        )
+        if reviewer_scope["resultDocuments"] == 0:
+            raise AssertionError("T6 reviewer search returned no authorized results.")
         await page.locator(".review-item").first.click()
         await page.locator("#review-detail").wait_for(state="visible")
         await _click_and_handle_dialog(
@@ -185,7 +301,40 @@ async def run(
         )
         assert_sources_unchanged()
 
-        await page.get_by_role("button", name="Switch language").click()
+        await page.locator("#sign-out").click()
+        await page.locator('[name="username"]').fill("cavt-load-observer")
+        await page.locator('[name="password"]').fill("1234")
+        await page.get_by_role("button", name="Sign in").click()
+        await page.wait_for_selector("#workspace:not(.hidden)")
+        await page.wait_for_function(
+            "() => document.querySelector('#record-count').textContent === '1'"
+        )
+        await page.locator("#task").select_option("search")
+        observer_scope = await _search_scoped_to_library(
+            page,
+            "Which approved procedure governs procurement?",
+        )
+        if observer_scope["accessibleDocuments"] != 1:
+            raise AssertionError("T6 observer did not retain its single-document ACL.")
+        if observer_scope["resultDocuments"] == 0:
+            raise AssertionError("T6 observer search returned no authorized results.")
+        await page.locator("#question").fill("What does the restricted record say?")
+        async with page.expect_response(
+            lambda response: response.url.endswith("/api/ask")
+        ) as observer_permission_event:
+            await page.locator("#ask-submit").click()
+        observer_permission_payload = await (
+            await observer_permission_event.value
+        ).json()
+        await _wait_for_answer(page)
+        if (
+            observer_permission_payload["state"] != "insufficient"
+            or observer_permission_payload["citations"]
+        ):
+            raise AssertionError("T6 observer received evidence outside its ACL.")
+        assert_sources_unchanged()
+
+        await page.locator("#language-toggle").click()
         direction = await page.locator("html").get_attribute("dir")
         language = await page.locator("html").get_attribute("lang")
         if (direction, language) != ("rtl", "ar"):
@@ -213,6 +362,12 @@ async def run(
         "title": title,
         "api_status": api_status,
         "login": "passed",
+        "t1_retrieval": "passed",
+        "t2_grounding": "passed",
+        "t3_permission": "passed",
+        "t4_filing": "passed",
+        "t5_reviewer_actions": "passed",
+        "t6_role_scoped_search": "passed",
         "search_answer": answer_payload["state"],
         "citation_elements": citation_count,
         "prompt_injection_state": injection_payload["state"],
@@ -226,6 +381,10 @@ async def run(
         "arabic_direction": direction,
         "arabic_language": language,
         "mobile_document_width": mobile_width,
+        "t6_users_checked": 3,
+        "t6_staff_accessible_documents": staff_scope["accessibleDocuments"],
+        "t6_reviewer_accessible_documents": reviewer_scope["accessibleDocuments"],
+        "t6_observer_accessible_documents": observer_scope["accessibleDocuments"],
     }
 
 
