@@ -57,4 +57,4 @@ database.
   workers.
 - **Expected:** Every response is HTTP 200; each returned document is
   authorised for that user; zero permission violations. The recorded run
-  checked 1,373 document rows at 69.6 ms p50 and 80.5 ms p95.
+  checked 1,373 document rows at 69.7 ms p50 and 83.9 ms p95.

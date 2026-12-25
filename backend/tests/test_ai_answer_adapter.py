@@ -90,6 +90,68 @@ def test_mock_warns_when_selected_evidence_has_weak_ocr() -> None:
     assert result.warnings[0].chunk_ids == [6]
 
 
+def test_mock_ranks_the_most_relevant_grounded_passage() -> None:
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="Where are training reports filed?",
+        locale="en",
+        evidence=[
+            _evidence(6, quote="The procurement procedure requires supplier checks."),
+            _evidence(
+                7,
+                quote="Training reports are filed in /Demo/Training/Reports.",
+            ),
+        ],
+    )
+
+    assert result.answer.startswith("Training reports")
+    assert [claim.chunk_ids for claim in result.claims] == [[7]]
+
+
+def test_mock_conflict_answer_cites_two_different_status_passages() -> None:
+    draft = _evidence(
+        117,
+        quote="Synthetic contradiction: procurement approval is still draft.",
+    )
+    superseded = _evidence(
+        119,
+        quote="Synthetic contradiction: procurement approval was superseded.",
+    )
+    superseded.status = "superseded"
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="Compare the draft approval with the archived superseded decision.",
+        locale="en",
+        evidence=[draft, superseded],
+    )
+
+    assert "still draft" in result.answer
+    assert "was superseded" in result.answer
+    assert [claim.chunk_ids for claim in result.claims] == [[117, 119]]
+
+
+def test_mock_conflict_answer_handles_arabic_compare_question() -> None:
+    draft = _evidence(
+        117,
+        quote="Synthetic contradiction: procurement approval is still draft.",
+    )
+    superseded = _evidence(
+        119,
+        quote="Synthetic contradiction: procurement approval was superseded.",
+    )
+    superseded.status = "superseded"
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="قارن بين السجل المسودة والقرار المؤرشف.",
+        locale="ar",
+        evidence=[draft, superseded],
+    )
+
+    assert [claim.chunk_ids for claim in result.claims] == [[117, 119]]
+
+
 def test_mock_filing_suggestion_uses_fields_from_guide_evidence() -> None:
     report = FilingReport(
         document_id="R1",

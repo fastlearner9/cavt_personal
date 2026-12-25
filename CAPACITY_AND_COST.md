@@ -11,8 +11,8 @@ E5, three workers; 100 requests).
 | Errors | 0 |
 | Permission violations | 0 |
 | Result rows checked against each user's ACL | 1,373 |
-| p50 latency | 69.6 ms |
-| p95 latency | 80.5 ms |
+| p50 latency | 69.7 ms |
+| p95 latency | 83.9 ms |
 | Configured p95 target | 3 s |
 
 This is a single-machine synthetic test, not a production capacity guarantee.

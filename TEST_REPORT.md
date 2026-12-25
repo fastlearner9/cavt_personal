@@ -2,13 +2,13 @@
 
 ## Summary
 
-Latest full suite: **812 passed, 1 skipped, 0 failed**. The Surya test is
+Latest full suite: **815 passed, 1 skipped, 0 failed**. The Surya test is
 skipped because Surya and its licensed weights are not installed. Offline
 PostgreSQL bootstrap, 100-request permission-aware load, browser demo flows,
 and the eight-page Tesseract benchmark were also exercised.
 
 The 30-question paraphrase baseline meets its recall, leakage, and latency
-targets, but **strict citation correctness is only 27.59%**. OCR CER is above
+targets, but **strict citation correctness is only 34.48%**. OCR CER is above
 43% on both quality groups. The committed 60-question manifest fails audit.
 Docker configuration parses, but Docker daemon access is denied here, so
 container startup and reboot recovery remain unverified. This is not
@@ -42,7 +42,7 @@ disabled; evaluation and model loading were offline.
 Command: `make test`
 
 ```text
-812 passed, 1 skipped, 4 warnings in 24.84s
+815 passed, 1 skipped, 4 warnings in 23.97s
 SKIPPED [1] tests/test_ocr_browser.py:35:
 Surya is not installed; licence and weights are unverified
 ```
@@ -155,24 +155,23 @@ and no expected answers were changed.
 
 | Language | Questions | Recall@5 | MRR | Strict citations | Answer p50 | Answer p95 |
 |---|---:|---:|---:|---:|---:|---:|
-| Arabic | 15 | 0.8846 | 0.7423 | 3/15 (20.00%) | Not retained | 77.5 ms |
-| English | 15 | 0.8333 | 0.6806 | 5/14 (35.71%) | Not retained | 80.6 ms |
-| Overall | 30 | 0.8600 | 0.7127 | 8/29 (27.59%) | 69.4 ms | 77.5 ms |
+| Arabic | 15 | 0.8846 | 0.7423 | 3/15 (20.00%) | 66.4 ms | 75.9 ms |
+| English | 15 | 0.8333 | 0.6806 | 7/14 (50.00%) | 69.2 ms | 78.6 ms |
+| Overall | 30 | 0.8600 | 0.7127 | 10/29 (34.48%) | 67.5 ms | 75.9 ms |
 
 Other measured outcomes: abstention **2/2**, restricted leakage **0**, both
-contradictory sources cited **0/2**, and superseded-as-latest violations **0**.
+contradictory sources cited **1/2**, and superseded-as-latest violations **0**.
 Lexical recall@5 on this same paraphrase set was **0.00**.
 
 | Target | Result |
 |---|---|
 | Recall@5 ≥ 0.85 | Overall 0.86; Arabic 0.8846 pass, English 0.8333 below target |
-| Citation correctness 100% | **Fail:** 8/29 (27.59%) |
+| Citation correctness 100% | **Fail:** 10/29 (34.48%) |
 | Leakage 0 | Pass: 0 |
-| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 80.6 ms |
+| p95 ≤ 3 s | Pass: recorded answer p95 ≤ 78.6 ms |
 
-Failed question IDs: `CAVT-P3-003`, `004`, `008–011`, `013–019`, and
-`021–027`. The first run did not preserve individual failure causes; later
-instrumentation was added, but this baseline was not rerun.
+Post-fix failed question IDs: `CAVT-P3-003`, `004`, `008–011`, `013–019`,
+`021`, `023–027`. Failure causes are now preserved by the evaluator.
 
 The comparison above is on the same 30 paraphrased questions. It shows the
 hybrid path's 0.86 recall@5 versus 0.00 for the old lexical matcher. Citation
@@ -202,8 +201,8 @@ requests).
   "responses_checked": 100,
   "document_results_checked": 1373,
   "permission_violations": [],
-  "p50_seconds": 0.0696,
-  "p95_seconds": 0.0805,
+  "p50_seconds": 0.0697,
+  "p95_seconds": 0.0839,
   "target_p95_seconds": 3.0
 }
 ```
@@ -277,7 +276,7 @@ host was physically disconnected from the network.
 
 ## Remaining issues
 
-1. Strict citation correctness (27.59%) and contradiction handling (0/2) need
+1. Strict citation correctness (34.48%) and contradiction handling (1/2) need
    substantial improvement before relying on answers.
 2. The legacy 60-question manifest remains inconsistent and must be corrected
    only after factual review of each expectation.
