@@ -633,6 +633,14 @@ def test_partner_summary_expands_to_authorized_dated_records(
             document = session.get(Document, result.document_id)
             assert document is not None
             document.partner = "Partner Delta"
+        for result, record_date in (
+            (agreement, date(2026, 4, 4)),
+            (minutes, date(2026, 4, 18)),
+            (correspondence, date(2026, 4, 22)),
+        ):
+            document = session.get(Document, result.document_id)
+            assert document is not None
+            document.date = record_date
         unrelated_document = session.get(Document, unrelated.document_id)
         assert unrelated_document is not None
         unrelated_document.partner = "Partner Sigma"
@@ -679,6 +687,7 @@ def test_partner_summary_expands_to_authorized_dated_records(
         "SYN-121", "SYN-122", "SYN-123"
     }
     assert response.json()["answer"].count("2026-") == 3
+    assert "correspondence dated 2026-04-22" in answer_adapter.calls[1]["question"]
 
 
 @pytest.mark.parametrize(

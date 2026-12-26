@@ -349,14 +349,25 @@ class AnswerOrchestrationService:
                 if record_id not in supported_record_ids
             ]
             if missing_records:
+                completion_question = " ".join(
+                    (
+                        "Summarize the supplied authorized record in one concise "
+                        "dated sentence. State its date and main point, and cite "
+                        "the supplied evidence."
+                        if item.metadata is None
+                        else (
+                            f"Summarize the {item.metadata.kind or 'document'} "
+                            f"dated {item.date.isoformat() if item.date else 'in the record'} "
+                            "in one concise sentence. State its main confirmation "
+                            "or action and cite its evidence."
+                        )
+                    )
+                    for item in missing_records
+                )
                 completion = self._validate_output(
                     self._answer_adapter.compose(
                         "search",
-                        (
-                            "Summarize the supplied authorized record in one "
-                            "concise dated sentence. State its date and main "
-                            "point, and cite the supplied evidence."
-                        ),
+                        completion_question,
                         request.locale,
                         missing_records,
                     )
