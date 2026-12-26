@@ -314,6 +314,61 @@ class AnswerOrchestrationService:
             request.locale,
             generation_evidence,
         )
+        if (
+            request.task == "agreements"
+            and raw_result.answer_adapter == "gemini"
+            and raw_result.state == "answered"
+        ):
+            record_evidence: dict[str, AnswerEvidence] = {}
+            for item in generation_evidence:
+                metadata = item.metadata
+                if metadata is None or metadata.kind not in {
+                    "agreement", "meeting_minutes", "correspondence"
+                }:
+                    continue
+                partner = metadata.partner
+                if partner and partner.casefold() not in effective_question.casefold():
+                    continue
+                record_evidence.setdefault(metadata.id or str(item.document_id), item)
+            cited_record_ids: set[str | None] = set()
+            for claim in raw_result.claims:
+                for chunk_id in claim.chunk_ids:
+                    selected = evidence_by_chunk_id.get(chunk_id)
+                    if selected is not None and selected.metadata is not None:
+                        cited_record_ids.add(selected.metadata.id)
+            missing_records = [
+                item
+                for record_id, item in record_evidence.items()
+                if record_id not in cited_record_ids
+            ]
+            if missing_records:
+                completion = self._answer_adapter.compose(
+                    "search",
+                    (
+                        f"{effective_question} Add one concise dated sentence for "
+                        "each remaining authorized record supplied below. Cite "
+                        "each sentence to its evidence and do not repeat the "
+                        "agreement or minutes already summarized."
+                    ),
+                    request.locale,
+                    missing_records,
+                )
+                if completion.answer_adapter == "gemini" and completion.claims:
+                    raw_result = raw_result.model_copy(
+                        update={
+                            "answer": f"{raw_result.answer} {completion.answer}",
+                            "claims": [*raw_result.claims, *completion.claims],
+                        }
+                    )
+                else:
+                    raw_result = raw_result.model_copy(
+                        update={
+                            "fallback_reason": (
+                                completion.fallback_reason
+                                or "summary completion did not return generated claims"
+                            )
+                        }
+                    )
         result = self._validate_output(raw_result)
         result = self._validate_grounded_output(
             result,

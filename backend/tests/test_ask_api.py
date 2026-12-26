@@ -66,6 +66,7 @@ class RecordingAnswerAdapter:
         self.calls: list[dict[str, Any]] = []
         self.result: Any = None
         self.mutate_metadata = False
+        self.scripted_results: list[AnswerGenerationResult] = []
 
     def compose(
         self,
@@ -85,6 +86,8 @@ class RecordingAnswerAdapter:
         if self.mutate_metadata and evidence[0].metadata is not None:
             evidence[0].metadata.title = "AI-supplied title"
             evidence[0].metadata.reference = "AI-SUPPLIED"
+        if self.scripted_results:
+            return self.scripted_results.pop(0)
         if self.result is not None:
             return self.result
         return AnswerGenerationResult(
@@ -622,6 +625,29 @@ def test_partner_summary_expands_to_authorized_dated_records(
             assert document is not None
             document.partner = "Partner Delta"
     search_service.results = [agreement]
+    answer_adapter.scripted_results = [
+        AnswerGenerationResult(
+            answer="The agreement was signed on 2026-04-04. The minutes confirmed the review window on 2026-04-18.",
+            state="answered",
+            claims=[
+                {"text": "The agreement was signed on 2026-04-04.", "chunk_ids": [agreement.chunk_id]},
+                {"text": "The minutes confirmed the review window on 2026-04-18.", "chunk_ids": [minutes.chunk_id]},
+            ],
+            warnings=[],
+            answer_adapter="gemini",
+            answer_model="gemini-test",
+        ),
+        AnswerGenerationResult(
+            answer="On 2026-04-22, correspondence confirmed the calendar.",
+            state="answered",
+            claims=[
+                {"text": "On 2026-04-22, correspondence confirmed the calendar.", "chunk_ids": [correspondence.chunk_id]}
+            ],
+            warnings=[],
+            answer_adapter="gemini",
+            answer_model="gemini-test",
+        ),
+    ]
 
     response = client.post(
         "/api/ask",
@@ -636,6 +662,10 @@ def test_partner_summary_expands_to_authorized_dated_records(
     assert {item.document_id for item in answer_adapter.calls[0]["evidence"]} == {
         "SYN-121", "SYN-122", "SYN-123"
     }
+    assert {item["document_id"] for item in response.json()["citations"]} == {
+        "SYN-121", "SYN-122", "SYN-123"
+    }
+    assert response.json()["answer"].count("2026-") == 3
 
 
 @pytest.mark.parametrize(
