@@ -433,6 +433,13 @@ def test_ask_citation_lists_only_readable_superseded_versions(
             "date": "2026-06-12",
         }
     ]
+    history_item = response.json()["items"][-1]
+    assert history_item["record_id"] == "SYN-125"
+    assert history_item["status"] == "superseded"
+    assert history_item["citation_ids"] == ["c2"]
+    assert response.json()["citations"][1]["document_id"] == "SYN-125"
+    assert response.json()["citations"][1]["status"] == "superseded"
+    assert response.json()["citations"][1]["quote"] == "Previous synthetic procedure."
 
 
 def test_ask_requires_authentication(
