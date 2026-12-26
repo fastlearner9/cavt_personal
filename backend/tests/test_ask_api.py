@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.ai.answer import AnswerEvidence, AnswerGenerationResult
+from app.ai.answer import AnswerClaim, AnswerEvidence, AnswerGenerationResult
 from app.api.dependencies import (
     get_answer_generation_adapter,
     get_document_search_service_factory,
@@ -688,6 +688,80 @@ def test_partner_summary_expands_to_authorized_dated_records(
     }
     assert response.json()["answer"].count("2026-") == 3
     assert "correspondence dated 2026-04-22" in answer_adapter.calls[1]["question"]
+
+
+@pytest.mark.parametrize(
+    ("locale", "claim", "expected"),
+    [
+        (
+            "en",
+            "Partner Delta confirmed the calendar.",
+            "Dated 2026-04-22, Partner Delta confirmed the calendar.",
+        ),
+        (
+            "ar",
+            "أكدت Partner Delta التقويم.",
+            "بتاريخ 2026-04-22، أكدت Partner Delta التقويم.",
+        ),
+    ],
+)
+def test_summary_completion_prefixes_only_quote_supported_record_date(
+    locale: str,
+    claim: str,
+    expected: str,
+) -> None:
+    evidence = AnswerEvidence(
+        chunk_id=17,
+        document_id="SYN-123",
+        page=1,
+        quote="Correspondence dated 2026-04-22: Partner Delta confirmed the calendar.",
+        weak_ocr=False,
+        date=date(2026, 4, 22),
+    )
+    result = AnswerGenerationResult(
+        answer=claim,
+        state="answered",
+        claims=[AnswerClaim(text=claim, chunk_ids=[17])],
+        warnings=[],
+        answer_adapter="gemini",
+    )
+
+    completed = AnswerOrchestrationService._prefix_supported_record_dates(
+        result, {17: evidence}, locale
+    )
+
+    assert completed.claims[0].text == expected
+    assert AnswerOrchestrationService._claim_supported(
+        completed.claims[0].text, evidence.quote
+    )
+
+
+def test_summary_completion_does_not_add_date_missing_from_cited_quote() -> None:
+    evidence = AnswerEvidence(
+        chunk_id=18,
+        document_id="SYN-124",
+        page=1,
+        quote="Partner Delta confirmed the calendar.",
+        weak_ocr=False,
+        date=date(2026, 4, 22),
+    )
+    result = AnswerGenerationResult(
+        answer="Partner Delta confirmed the calendar.",
+        state="answered",
+        claims=[
+            AnswerClaim(
+                text="Partner Delta confirmed the calendar.", chunk_ids=[18]
+            )
+        ],
+        warnings=[],
+        answer_adapter="gemini",
+    )
+
+    completed = AnswerOrchestrationService._prefix_supported_record_dates(
+        result, {18: evidence}, "en"
+    )
+
+    assert completed.claims[0].text == "Partner Delta confirmed the calendar."
 
 
 @pytest.mark.parametrize(

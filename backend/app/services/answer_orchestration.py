@@ -372,6 +372,11 @@ class AnswerOrchestrationService:
                         missing_records,
                     )
                 )
+                completion = self._prefix_supported_record_dates(
+                    completion,
+                    evidence_by_chunk_id,
+                    request.locale,
+                )
                 completion = self._validate_grounded_output(
                     completion,
                     evidence_by_chunk_id,
@@ -937,6 +942,39 @@ class AnswerOrchestrationService:
         return result.model_copy(
             update={"claims": supported_claims, "answer": expected_answer}
         )
+
+    @classmethod
+    def _prefix_supported_record_dates(
+        cls,
+        result: AnswerGenerationResult,
+        evidence_by_chunk_id: dict[int, AnswerEvidence],
+        locale: str,
+    ) -> AnswerGenerationResult:
+        """Add verified record dates to generated summary claims that omit them."""
+        updated_claims = []
+        for claim in result.claims:
+            text = claim.text.strip()
+            if cls._number_facts(text):
+                updated_claims.append(claim)
+                continue
+            for chunk_id in claim.chunk_ids:
+                evidence = evidence_by_chunk_id.get(chunk_id)
+                record_date = evidence.date if evidence is not None else None
+                if record_date is None:
+                    continue
+                date_text = record_date.isoformat()
+                date_facts = cls._number_facts(date_text)
+                if not date_facts.issubset(cls._number_facts(evidence.quote)):
+                    continue
+                prefix = (
+                    f"بتاريخ {date_text}، "
+                    if locale == "ar"
+                    else f"Dated {date_text}, "
+                )
+                claim = claim.model_copy(update={"text": prefix + text})
+                break
+            updated_claims.append(claim)
+        return result.model_copy(update={"claims": updated_claims})
 
     @classmethod
     def _claim_supported(cls, claim: str, quote: str) -> bool:
