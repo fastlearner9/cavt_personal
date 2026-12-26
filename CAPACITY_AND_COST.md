@@ -1,69 +1,50 @@
-# Capacity and cost
+# Capacity, cost, and recovery
 
-## Measured load
+**Snapshot:** 2026-12-26 · measured application commit `4b131bd` · synthetic data · extractive mode
 
-Command: `make load-test` (fresh isolated PostgreSQL database; 125 synthetic
-records; 3 workers; 100 requests; Gemini disabled; local E5).
+## Three-user measurement
 
-```json
-{
-  "requests": 100,
-  "http_200_count": 100,
-  "errors": 0,
-  "document_results_checked": 1373,
-  "permission_violations": [],
-  "p50_seconds": 0.0759,
-  "p95_seconds": 0.094,
-  "target_p95_seconds": 3.0
-}
-```
+Thirty requests per route were issued with three simultaneous authenticated
+users (`cavt-staff`, `cavt-reviewer`, `cavt-staff-two`). There were 30/30 HTTP
+200 responses for each route and no errors. This is a local synthetic run, not
+a production capacity guarantee.
 
-The runner overlaps three users but does not perform a separate warm-up phase;
-cold-start latency and peak process RAM were not measured. This small,
-single-machine synthetic workload is not a capacity guarantee.
+| Route | Requests | p50 | p95 | Maximum |
+|---|---:|---:|---:|---:|
+| `/api/search` | 30 | 53.7 ms | 216.2 ms | 219.6 ms |
+| `/api/ask` | 30 | 3,225.3 ms | 3,684.1 ms | 3,714.9 ms |
 
-## Measured host and data footprint
+The separate 70-question extractive tune-split baseline measured search p50/p95
+at 27.1/41.6 ms and answer p50/p95 at 952.9/1,759 ms. Its full metrics and
+failures are recorded in [`TEST_REPORT.md`](TEST_REPORT.md). The workloads and
+statistics differ; do not combine them into a single latency claim.
 
-| Item | Observed |
-|---|---|
-| OS | Linux x86_64 |
-| CPU | AMD Ryzen 7 7435HS, 16 logical CPUs |
-| RAM | 7,412,428 kB total; 2,913,200 kB available at the probe |
-| GPU | NVIDIA GeForce RTX 2050, 4,096 MiB; E5 and reranker use CPU |
-| Python | 3.14.4 in `backend/.venv` |
-| PostgreSQL | 18; pgvector extension 1.0.0 |
-| OCR | Tesseract 5.5.0; `ara`, `eng`, and `osd` installed |
-| Seeded corpus | 125 documents, 125 chunks, 125 pages, 15 restricted |
-| `cavt_test` database | 10,163,903 bytes (earlier 120-document seeded database) |
-| Documents table + indexes | 204,800 bytes |
-| Chunks table + indexes | 671,744 bytes |
-| Pages table + indexes | 114,688 bytes |
+## Monthly cost
 
-These are measurements of the current local test database, not growth
-projections. No approximate vector index was present in the inspected chunk
-indexes; search uses exact vector ordering at this corpus size.
+No monthly operating estimate is supported by this run. Gemini and Azure were
+disabled, so provider spend during these measurements was $0. This is not a
+zero-cost hosting estimate. Compute, storage, power, backups, maintenance, and
+support costs were not measured; a Gemini monthly estimate also needs approved
+request volume and current provider pricing.
 
-## Cost and operating estimates
+## Backup and restore
 
-- **Measured hosted-model/API spend:** $0 for the reported runs; Gemini and
-  other hosted providers were disabled.
-- **Not measured:** electricity, disk growth, backups, maintenance, network
-  operations, or Docker host charges.
-- **Estimate:** none. A monthly estimate needs an approved deployment host,
-  retention policy, request volume, backup target, and support model. Do not
-  interpret the $0 hosted spend as total operating cost.
-
-## Backup and scale limits
-
-Backup/restore has not been demonstrated. For an authorized test deployment,
-the operator can create a PostgreSQL dump with:
+Backup and restore have not been demonstrated. A proposed PostgreSQL dump
+command for an authorized deployment is:
 
 ```bash
 docker compose exec -T postgres pg_dump -U cavt -d cavt_test -Fc > cavt_test.dump
 ```
 
-Restore into a separately created test database and validate migrations,
-document counts, ACL checks, and source hashes before treating a backup as
-usable. This command is a procedure, not evidence that restore was tested.
-Measure growth and re-evaluate indexing before increasing corpus size or
-concurrency.
+Treat this only as an operator procedure. Before relying on it, test an
+encrypted off-host backup and a restore into a separate database, then verify
+migrations, document counts, ACL behavior, and source hashes. No backup
+retention or recovery-time target has been approved or measured.
+
+## Capacity limits
+
+The run used three local users and a synthetic 125-document corpus. It did not
+measure larger corpora, sustained load, cold starts, memory peaks, hosted
+Gemini latency, or a production network. The 10-RPM Gemini pacing is a provider
+request limit, not a throughput target. No production capacity commitment is
+made.

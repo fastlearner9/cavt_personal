@@ -1,15 +1,15 @@
 # Six-month roadmap proposal
 
-This is a proposal, not completed work or a delivery commitment. Progression
-requires institutional approval and a successful gate at each stage. The demo
-must not be used with real records before privacy, security, and operational
-reviews are signed off.
+**Prepared:** 2026-12-26 · based on application commit `4b131bd`
 
-| Month | Proposed focus | Exit evidence |
+This is a proposal, not completed work or a delivery commitment. Keep the demo
+synthetic until institutional approval and the stated evidence gates are met.
+
+| Month | Focus | Exit evidence |
 |---|---|---|
-| 1 | Confirm data ownership, institutional approval, retention, access roles, and the allowed deployment boundary. Keep the synthetic-only demo isolated. | Written approval and a threat/data-flow review; no real records onboarded before approval. |
-| 2 | Design and implement read-only DIWAN and shared-folder connectors with explicit identity mapping, source provenance, and ACL synchronization. | Connector tests against approved fixtures; source hashes and permission tests pass. |
-| 3 | Improve Arabic retrieval and OCR through reviewed, representative samples; preserve the frozen evaluation sets and evaluate any changes on a separate tuning set. | Independent bilingual retrieval/citation/OCR report with failures and ground truth preserved. |
-| 4 | Harden filing previews, reviewer assignment, revision checks, audit trails, and source-file immutability. | Browser flows for approve/reject, stale/repeated actions, role changes, and unchanged source hashes. |
-| 5 | Verify backup/restore, cold start, offline start, monitoring, dependency updates, and capacity limits on the approved host. | Reproducible restore and recovery evidence; measured capacity and cost assumptions. |
-| 6 | Run a limited, approved pilot only if prior gates pass; train users, rehearse failure/refusal cases, and prepare a review package. | Signed pilot go/no-go, documented limitations, support plan, and audit-ready evidence. |
+| 1 | Resolve current bilingual answer failures, verify Gemini configuration and quota, and separate provider latency from local pacing/retry time. Preserve all ACL and claim checks. | Passing live cases with raw evidence; measured retry/latency data; no opened holdout. |
+| 2 | Confirm data ownership, access roles, retention, and deployment boundary. | Written approval and reviewed data-flow/threat model; no real records onboarded before approval. |
+| 3 | Design read-only DIWAN/shared-folder connectors with identity mapping, provenance, and ACL synchronization. | Connector tests on approved fixtures, source hashes, and permissions. No connector is claimed until then. |
+| 4 | Improve Arabic retrieval and OCR on reviewed representative samples using a separate tuning set. | Bilingual retrieval/citation report with failures; frozen evaluation sets remain untouched. |
+| 5 | Verify encrypted backup/restore, cold start, offline start, monitoring, dependency updates, and capacity on the approved host. | Reproducible restore and recovery evidence plus measured cost assumptions. |
+| 6 | Consider a limited pilot only if earlier gates pass; train users and rehearse refusal/provider failure cases. | Signed go/no-go, support plan, limitations, and audit-ready evidence. |
