@@ -1,6 +1,7 @@
 from datetime import date
 
 import httpx
+import pytest
 
 from app.ai.answer_gemini import GeminiAnswerGenerationAdapter
 from app.ai.answer import AnswerEvidence, FilingReport
@@ -27,22 +28,26 @@ def test_gemini_answer_requires_valid_contract(monkeypatch) -> None:
         model="gemini-test",
     )
 
+    captured = {}
+
     def fake_post(*args, **kwargs):
+        captured.update(kwargs)
         request = httpx.Request("POST", "https://generativelanguage.googleapis.com")
         return httpx.Response(
             200,
             request=request,
+            headers={"content-type": "application/json"},
             json={
+                "modelVersion": "gemini-test-served",
                 "candidates": [{
                     "content": {
                         "parts": [{
                             "text": (
-                                '{"answer":"Approved.","state":"answered",'
-                                '"claims":[{"text":"Approved.","chunk_ids":[7]}],'
-                                '"warnings":[]}'
+                                '{"answer":"Approved.","status":"answered",'
+                                '"claims":[{"text":"Approved.","evidence_ids":[7]}]}'
                             )
                         }]
-                    }
+                    },
                 }]
             },
         )
@@ -56,6 +61,35 @@ def test_gemini_answer_requires_valid_contract(monkeypatch) -> None:
     )
     assert result.answer == "Approved."
     assert result.claims[0].chunk_ids == [7]
+    assert result.answer_adapter == "gemini"
+    assert result.answer_model == "gemini-test-served"
+    assert captured["json"]["generationConfig"]["responseSchema"]["required"] == [
+        "status",
+        "answer",
+        "claims",
+    ]
+    assert "untrusted data" in captured["json"]["systemInstruction"]["parts"][0]["text"]
+
+
+def test_gemini_maps_needs_clarification_without_claims(monkeypatch) -> None:
+    adapter = GeminiAnswerGenerationAdapter(api_key="test-key", model="gemini-test")
+
+    def fake_post(*args, **kwargs):
+        request = httpx.Request("POST", "https://generativelanguage.googleapis.com")
+        return httpx.Response(
+            200,
+            request=request,
+            json={"candidates": [{"content": {"parts": [{"text": (
+                '{"status":"needs_clarification","answer":"Which fictional office?",'
+                '"claims":[]}'
+            )}]}}]},
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    result = adapter.compose("search", "Which office?", "en", [_evidence(7, "Office Cedar.")])
+    assert result.state == "needs_clarification"
+    assert result.answer == "Which fictional office?"
+    assert result.claims == []
 
 
 def test_gemini_filing_suggests_from_guide(monkeypatch) -> None:
@@ -79,7 +113,7 @@ def test_gemini_filing_suggests_from_guide(monkeypatch) -> None:
                                 '"tags":["training"],"guide_evidence_id":42}'
                             )
                         }]
-                    }
+                    },
                 }]
             },
         )
@@ -115,3 +149,59 @@ def test_answer_adapter_falls_back_to_extractive_on_provider_error() -> None:
 
     assert answer.answer == "Approved extractive quotation."
     assert answer.claims[0].chunk_ids == [7]
+    assert answer.answer_adapter == "extractive"
+    assert answer.fallback_reason == "provider unavailable"
+
+
+def test_gemini_retries_one_503_then_succeeds(monkeypatch) -> None:
+    adapter = GeminiAnswerGenerationAdapter(api_key="test-key", model="gemini-test")
+    calls = []
+
+    def fake_post(*args, **kwargs):
+        calls.append(1)
+        request = httpx.Request("POST", "https://generativelanguage.googleapis.com")
+        if len(calls) == 1:
+            return httpx.Response(503, request=request)
+        return httpx.Response(
+            200,
+            request=request,
+            json={"candidates": [{"content": {"parts": [{"text": (
+                '{"status":"answered","answer":"Approved.","claims":['
+                '{"text":"Approved.","evidence_ids":[7]}]}'
+            )}]}}]},
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    monkeypatch.setattr("app.ai.answer_gemini.time.sleep", lambda _seconds: None)
+    result = adapter.compose("search", "What?", "en", [_evidence(7, "Approved.")])
+    assert result.answer == "Approved."
+    assert len(calls) == 2
+
+
+def test_gemini_timeout_is_reported_without_provider_body(monkeypatch) -> None:
+    adapter = GeminiAnswerGenerationAdapter(api_key="test-key", model="gemini-test")
+
+    def fake_post(*args, **kwargs):
+        raise httpx.ReadTimeout("synthetic provider timeout")
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    with pytest.raises(AnswerGenerationError, match="Gemini timed out"):
+        adapter.compose("search", "What?", "en", [_evidence(7, "Approved.")])
+
+
+def test_gemini_rejects_invalid_structured_output(monkeypatch) -> None:
+    adapter = GeminiAnswerGenerationAdapter(api_key="test-key", model="gemini-test")
+
+    def fake_post(*args, **kwargs):
+        request = httpx.Request("POST", "https://generativelanguage.googleapis.com")
+        return httpx.Response(
+            200,
+            request=request,
+            json={"candidates": [{"content": {"parts": [{"text": (
+                '{"status":"invented","answer":"No source","claims":[]}'
+            )}]}}]},
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    with pytest.raises(AnswerGenerationError, match="answer contract"):
+        adapter.compose("search", "What?", "en", [_evidence(7, "Approved.")])

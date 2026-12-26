@@ -93,6 +93,9 @@ class AnswerGenerationResult(BaseModel):
     state: AnswerState
     claims: list[AnswerClaim]
     warnings: list[AnswerGenerationWarning]
+    answer_adapter: str | None = None
+    answer_model: str | None = None
+    fallback_reason: str | None = None
 
 
 @runtime_checkable

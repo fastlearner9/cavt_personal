@@ -25,8 +25,20 @@ class FallbackAnswerGenerationAdapter:
     ) -> AnswerGenerationResult:
         try:
             return self._primary.compose(task, question, locale, evidence)
-        except AnswerGenerationError:
-            return self._extractive.compose(task, question, locale, evidence)
+        except AnswerGenerationError as exc:
+            result = self._extractive.compose(
+                task,
+                question,
+                locale,
+                evidence,
+            )
+            return result.model_copy(
+                update={
+                    "answer_adapter": "extractive",
+                    "answer_model": None,
+                    "fallback_reason": str(exc),
+                }
+            )
 
     def suggest(
         self,

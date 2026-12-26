@@ -317,6 +317,7 @@ class MockAnswerGenerationAdapter:
                 state="insufficient",
                 claims=[],
                 warnings=[],
+                answer_adapter="extractive",
             )
 
         if task == "agreements":
@@ -333,6 +334,7 @@ class MockAnswerGenerationAdapter:
                         for item in history
                     ],
                     warnings=[],
+                    answer_adapter="extractive",
                 )
 
         ranked = self._ranked_evidence(question, evidence)
@@ -367,6 +369,7 @@ class MockAnswerGenerationAdapter:
                     state="insufficient",
                     claims=[],
                     warnings=[],
+                    answer_adapter="extractive",
                 )
 
         answer = " ".join(item.quote for item in selected_items)
@@ -398,6 +401,7 @@ class MockAnswerGenerationAdapter:
                 for item in selected_items
             ],
             warnings=warnings,
+            answer_adapter="extractive",
         )
 
     def suggest(

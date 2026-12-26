@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     ingestion_mode: str = "mock"
     demo_password: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-4-hydrogen"
     document_fixture_root: Path = BACKEND_DIR / "fixtures"
     database_url: SecretStr | None = None
     jwt_secret_key: SecretStr | None = None

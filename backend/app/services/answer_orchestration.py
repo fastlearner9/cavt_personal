@@ -301,6 +301,9 @@ class AnswerOrchestrationService:
             warnings=warnings,
             items=items,
             preview=None,
+            answer_adapter=result.answer_adapter,
+            answer_model=result.answer_model,
+            fallback_reason=result.fallback_reason,
         )
 
     def _hydrate_evidence(
@@ -538,6 +541,9 @@ class AnswerOrchestrationService:
             warnings=[],
             items=[],
             preview=None,
+            answer_adapter=None,
+            answer_model=None,
+            fallback_reason=None,
         )
 
     @staticmethod

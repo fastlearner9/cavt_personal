@@ -20,7 +20,13 @@ DocumentSource = Literal["diwan", "shared"]
 IngestionStatus = Literal["success", "partial", "failed"]
 AnswerTask = Literal["search", "agreements", "followups", "filing"]
 AnswerLocale = Literal["ar", "en"]
-AnswerState = Literal["answered", "insufficient", "conflict", "review"]
+AnswerState = Literal[
+    "answered",
+    "needs_clarification",
+    "insufficient",
+    "conflict",
+    "review",
+]
 LocalFileReference = Annotated[
     str,
     Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$"),
@@ -243,6 +249,9 @@ class AskResponse(BaseModel):
     warnings: list[AskWarning]
     items: list[AskItem]
     preview: dict[str, Any] | None
+    answer_adapter: str | None = None
+    answer_model: str | None = None
+    fallback_reason: str | None = None
 
 
 class FilingFields(BaseModel):

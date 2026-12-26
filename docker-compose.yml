@@ -24,8 +24,10 @@ services:
     environment:
       DEMO_MODE: "false"
       EMBEDDING_MODE: e5
-      ANSWER_MODE: extractive
-      GEMINI_ENABLED: "false"
+      ANSWER_MODE: ${ANSWER_MODE:-extractive}
+      GEMINI_ENABLED: ${GEMINI_ENABLED:-false}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-4-hydrogen}
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
       HF_HOME: /root/.cache/huggingface

@@ -293,6 +293,9 @@ def test_ask_returns_answer_with_backend_verified_citations(
             }
         ],
         "preview": None,
+        "answer_adapter": None,
+        "answer_model": None,
+        "fallback_reason": None,
     }
     assert body["elapsed_ms"] >= 0
     adapter_evidence = answer_adapter.calls[0]["evidence"][0]
