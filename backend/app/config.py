@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     demo_mode: bool = False
     answer_mode: str = "extractive"
     gemini_enabled: bool = False
+    gemini_requests_per_minute: int = Field(default=10, ge=1, le=10)
     embedding_mode: str = "disabled"
     abstention_min_rrf_score: float = 0.016
     ingestion_mode: str = "mock"
@@ -21,7 +22,7 @@ class Settings(BaseSettings):
     azure_document_intelligence_key: SecretStr | None = None
     demo_password: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-4-hydrogen"
+    gemini_model: str = "gemini-3.5-flash-lite"
     document_fixture_root: Path = BACKEND_DIR / "fixtures"
     database_url: SecretStr | None = None
     jwt_secret_key: SecretStr | None = None

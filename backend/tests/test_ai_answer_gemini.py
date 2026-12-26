@@ -1,12 +1,16 @@
+import json
 from datetime import date
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from app.ai.answer_gemini import GeminiAnswerGenerationAdapter
 from app.ai.answer import AnswerEvidence, FilingReport
 from app.ai.answer_fallback import FallbackAnswerGenerationAdapter
 from app.ai.answer import AnswerGenerationError
+from app.api.dependencies import get_answer_generation_adapter
+from app.config import settings
 
 
 def _evidence(chunk_id: int, quote: str) -> AnswerEvidence:
@@ -20,6 +24,35 @@ def _evidence(chunk_id: int, quote: str) -> AnswerEvidence:
         status="approved",
         metadata={"source": "shared", "reference": "SYNTHETIC-1"},
     )
+
+
+def test_answer_routing_uses_gemini_for_enabled_bilingual_and_summary_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "demo_mode", False)
+    monkeypatch.setattr(settings, "gemini_enabled", True)
+    monkeypatch.setattr(settings, "answer_mode", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr("synthetic-test-key"))
+    monkeypatch.setattr(settings, "gemini_model", "gemini-test-configured")
+
+    adapter = get_answer_generation_adapter()
+
+    assert isinstance(adapter, FallbackAnswerGenerationAdapter)
+    assert isinstance(adapter._primary, GeminiAnswerGenerationAdapter)
+    assert adapter._primary._model == "gemini-test-configured"
+
+
+def test_answer_routing_keeps_gemini_disabled_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "gemini_enabled", False)
+    monkeypatch.setattr(settings, "answer_mode", "extractive")
+
+    adapter = get_answer_generation_adapter()
+
+    from app.ai.answer_mock import MockAnswerGenerationAdapter
+
+    assert isinstance(adapter, MockAnswerGenerationAdapter)
 
 
 def test_gemini_answer_requires_valid_contract(monkeypatch) -> None:
@@ -69,6 +102,26 @@ def test_gemini_answer_requires_valid_contract(monkeypatch) -> None:
         "claims",
     ]
     assert "untrusted data" in captured["json"]["systemInstruction"]["parts"][0]["text"]
+
+
+def test_agreement_prompt_requests_dated_summaries_and_supplies_record_metadata() -> None:
+    evidence = _evidence(7, "Partner Delta agreed to quarterly service summaries.")
+    evidence.metadata = evidence.metadata.model_copy(
+        update={"id": "SYN-121", "partner": "Partner Delta", "version": "1"}
+    )
+
+    prompt = json.loads(
+        GeminiAnswerGenerationAdapter._answer_prompt(
+            "agreements",
+            "What was agreed with Partner Delta?",
+            "en",
+            [evidence],
+        )
+    )
+
+    assert "3 to 5 concise dated sentences" in prompt["summary_requirements"]
+    assert prompt["evidence"][0]["record"]["id"] == "SYN-121"
+    assert prompt["evidence"][0]["status"] == "approved"
 
 
 def test_gemini_maps_needs_clarification_without_claims(monkeypatch) -> None:
@@ -178,11 +231,44 @@ def test_gemini_retries_one_503_then_succeeds(monkeypatch) -> None:
     assert len(calls) == 2
 
 
+def test_gemini_paces_each_provider_attempt_to_configured_rpm(monkeypatch) -> None:
+    adapter = GeminiAnswerGenerationAdapter(
+        api_key="test-key",
+        model="gemini-paced-test",
+        requests_per_minute=10,
+    )
+    now = [100.0]
+    sleeps = []
+    GeminiAnswerGenerationAdapter._last_request_at.pop("gemini-paced-test", None)
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr("app.ai.answer_gemini.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("app.ai.answer_gemini.time.sleep", fake_sleep)
+
+    adapter._pace_request()
+    adapter._pace_request()
+
+    assert sleeps == [pytest.approx(6.0)]
+
+
+def test_gemini_request_pacing_rejects_more_than_ten_rpm() -> None:
+    with pytest.raises(ValueError, match="between 1 and 10 RPM"):
+        GeminiAnswerGenerationAdapter(
+            api_key="test-key",
+            model="gemini-too-fast-test",
+            requests_per_minute=11,
+        )
+
+
 def test_gemini_falls_back_immediately_and_pauses_after_rate_limit(monkeypatch) -> None:
     adapter = GeminiAnswerGenerationAdapter(api_key="test-key", model="gemini-test")
     calls = []
 
     GeminiAnswerGenerationAdapter._cooldowns.clear()
+    GeminiAnswerGenerationAdapter._last_request_at.pop("gemini-test", None)
 
     def fake_post(*args, **kwargs):
         calls.append(1)

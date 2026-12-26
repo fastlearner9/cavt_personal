@@ -152,6 +152,19 @@ class AnswerOrchestrationService:
             limit=10,
             offset=0,
         )
+        if self._is_filing_question(effective_question):
+            guide_results = search_service.search(
+                "filing classification guide",
+                user_id=user_id,
+                limit=5,
+                offset=0,
+            )
+            seen_chunk_ids = {item.chunk_id for item in search_results}
+            search_results.extend(
+                item
+                for item in guide_results
+                if item.chunk_id not in seen_chunk_ids
+            )
         hydrated = self._hydrate_evidence(user_id, search_results)
         if request.document_id is not None:
             hydrated = [
@@ -241,6 +254,13 @@ class AnswerOrchestrationService:
             item.evidence.model_copy(deep=True)
             for item in hydrated
         ]
+        if self._is_filing_question(effective_question):
+            evidence.sort(
+                key=lambda item: (
+                    item.metadata is None or item.metadata.kind != "guide",
+                    item.chunk_id,
+                )
+            )
         low_confidence = False
         if self._answer_reranker is not None:
             evidence, best_score = self._answer_reranker.rerank(
@@ -274,15 +294,18 @@ class AnswerOrchestrationService:
                     answer=self._not_found_answer(request.locale),
                     started_at=started_at,
                 )
+        generation_evidence = (
+            evidence if request.task == "agreements" else evidence[:5]
+        )
         evidence_by_chunk_id = {
             item.chunk_id: item
-            for item in evidence
+            for item in generation_evidence
         }
         raw_result = self._answer_adapter.compose(
             request.task,
             effective_question,
             request.locale,
-            evidence,
+            generation_evidence,
         )
         result = self._validate_output(raw_result)
         result = self._validate_grounded_output(
@@ -292,6 +315,15 @@ class AnswerOrchestrationService:
         )
         if request.locale == "ar" and result.answer_adapter == "extractive":
             result = self._format_arabic_answer_dates(result)
+            if result.state in {"answered", "conflict"} and result.claims:
+                result = result.model_copy(
+                    update={
+                        "answer": (
+                            "تعذّرت الإجابة بالعربية؛ مقتطف المصدر: "
+                            f"{result.answer}"
+                        )
+                    }
+                )
         clarification_options = (
             self._clarification_options(evidence, hydrated)
             if result.state == "needs_clarification"
@@ -655,6 +687,15 @@ class AnswerOrchestrationService:
             "claims": claims,
             "answer": " ".join(claim.text for claim in claims) if claims else result.answer,
         })
+
+    @staticmethod
+    def _is_filing_question(question: str) -> bool:
+        normalized = normalize_arabic(question).casefold()
+        markers = (
+            "file", "filing", "folder", "classification guide", "archive",
+            "إيداع", "أرشف", "مجلد", "التصنيف", "حفظ", "تحفظ",
+        )
+        return any(marker in normalized for marker in markers)
 
     @staticmethod
     def _number_facts(text: str) -> set[str]:

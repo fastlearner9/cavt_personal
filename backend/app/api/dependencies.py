@@ -28,6 +28,7 @@ def get_answer_generation_adapter() -> AnswerGenerationAdapter:
             GeminiAnswerGenerationAdapter(
                 api_key=settings.gemini_api_key.get_secret_value(),
                 model=settings.gemini_model,
+                requests_per_minute=settings.gemini_requests_per_minute,
             )
         )
     return MockAnswerGenerationAdapter()

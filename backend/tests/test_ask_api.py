@@ -212,6 +212,7 @@ def _create_document(
     title: str,
     quote: str,
     grant_user_id: int | None,
+    kind: str = "procedure",
 ) -> DocumentSearchResult:
     with factory.begin() as session:
         document = Document(
@@ -222,9 +223,9 @@ def _create_document(
             language="en",
             status="approved",
             date=date(2026, 6, 12),
-            kind="procedure",
+            kind=kind,
             title=title,
-            document_type="procedure",
+            document_type=kind,
             owner_id=owner_id,
             version="1",
             ingestion_status="success",
@@ -479,6 +480,92 @@ def test_ask_passes_arabic_and_english_locales_to_adapter(
     assert response.status_code == 200
     assert answer_adapter.calls[0]["locale"] == locale
     assert answer_adapter.calls[0]["task"] == task
+
+
+def test_filing_question_supplements_and_prioritizes_authorized_guide(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "filing-guide-reader")
+    report = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="REPORT-1",
+        title="Synthetic training report",
+        quote="Synthetic training completion report.",
+        grant_user_id=user_id,
+        kind="training_report",
+    )
+    guide = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="GUIDE-1",
+        title="Synthetic classification guide",
+        quote="Training reports belong in /Demo/Training/Reports.",
+        grant_user_id=user_id,
+        kind="guide",
+    )
+    search_service.results = [report, guide]
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(
+            question="أين يجب حفظ تقرير التدريب؟",
+            locale="ar",
+        ),
+    )
+
+    assert response.status_code == 200
+    assert len(search_service.calls) == 2
+    assert search_service.calls[1]["query"] == "filing classification guide"
+    assert answer_adapter.calls[0]["evidence"][0].metadata.kind == "guide"
+
+
+@pytest.mark.parametrize(
+    ("task", "expected_count"),
+    [("search", 5), ("agreements", 6)],
+)
+def test_generation_context_limits_only_non_summary_evidence(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+    task: str,
+    expected_count: int,
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, f"context-size-{task}")
+    search_service.results = [
+        _create_document(
+            factory,
+            owner_id=user_id,
+            source_record_id=f"CTX-{index}",
+            title=f"Synthetic record {index}",
+            quote=f"Synthetic context passage {index}.",
+            grant_user_id=user_id,
+        )
+        for index in range(6)
+    ]
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(
+            task=task,
+            question="What was agreed?" if task == "agreements" else "Which procedure is approved?",
+        ),
+    )
+
+    assert response.status_code == 200
+    assert len(answer_adapter.calls[0]["evidence"]) == expected_count
 
 
 @pytest.mark.parametrize(
@@ -1214,6 +1301,62 @@ def test_ask_accepts_arabic_digits_and_status_synonyms_when_supported(
     assert response.status_code == 200
     assert response.json()["state"] == "answered"
     assert response.json()["answer"] == answer_adapter.result["answer"]
+
+
+def test_arabic_extractive_fallback_labels_english_quote_as_source_text(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-arabic-fallback")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P-AR-FALLBACK",
+        title="Synthetic English record",
+        quote="The approved procedure requires budget approval by 2026-07-15.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+    source_quote = "The approved procedure requires budget approval by 2026-07-15."
+    answer_adapter.result = {
+        "answer": source_quote,
+        "state": "answered",
+        "claims": [{"text": source_quote, "chunk_ids": [result.chunk_id]}],
+        "warnings": [],
+        "answer_adapter": "extractive",
+    }
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(locale="ar"),
+    )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["answer"].startswith("تعذّرت الإجابة بالعربية؛ مقتطف المصدر: ")
+    assert body["answer_adapter"] == "extractive"
+    assert body["citations"][0]["quote"] == source_quote
+
+
+def test_claim_check_accepts_arabic_claim_over_english_evidence() -> None:
+    assert AnswerOrchestrationService._claim_supported(
+        "تم اعتماد الإجراء SYN-008 بتاريخ ٢٠٢٦-٠٧-١٥.",
+        "SYN-008 procedure approved on 2026-07-15.",
+    )
+    assert not AnswerOrchestrationService._claim_supported(
+        "تم اعتماد الإجراء SYN-008 بتاريخ ٢٠٢٦-٠٧-١٦.",
+        "SYN-008 procedure approved on 2026-07-15.",
+    )
+    assert not AnswerOrchestrationService._claim_supported(
+        "الإجراء SYN-008 مسودة بتاريخ ٢٠٢٦-٠٧-١٥.",
+        "SYN-008 procedure approved on 2026-07-15.",
+    )
 
 
 def test_ai_supplied_metadata_cannot_override_backend_citations(

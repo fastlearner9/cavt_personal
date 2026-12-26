@@ -24,7 +24,7 @@ region, subscription, currency, and usage.
 | Existing on-prem demo host | $0 new infrastructure spend if already provisioned; electricity and support excluded |
 | Azure Database for PostgreSQL | Example listed B1ms compute: $12.41/month, plus provisioned storage, backup beyond included allowance, and networking; select region in the calculator |
 | App hosting | Not priced: target cloud, region, VM/container shape, and availability are undecided |
-| Gemini 4 Hydrogen | Paid standard reference: $1.50 per 1M input tokens and $7.50 per 1M output tokens. At an illustrative 10,000 requests/month with 2,000 input and 500 output tokens each, about $67.50/month before caching/rounding. Actual use is unmeasured. |
+| Gemini 3.5 Flash-Lite | Paid standard reference: $0.30 per 1M input tokens and $2.50 per 1M output tokens. At an illustrative 10,000 requests/month with 2,000 input and 500 output tokens each, about $18.50/month before rounding. Actual use is unmeasured. |
 | Azure Document Intelligence OCR | Synthetic benchmark used 10 pages. F0 has a 1 request/second analyze limit, 4 MB max request, and at most 2 pages per request. The project specification states a 500-page monthly allowance; verify the resource's current allowance before budgeting. Higher usage requires a regional quote. |
 | Software licenses | No separate paid licenses are configured. Complete a dependency and institutional license review before deployment. |
 
