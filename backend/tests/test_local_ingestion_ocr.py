@@ -54,13 +54,61 @@ def test_scanned_bilingual_pdf_is_ocr_marked_and_lower_confidence(
         },
     )
 
-    assert result.status == "partial"
+    assert result.status == "success"
     assert result.pages[0].weak_ocr is True
     assert result.pages[0].ocr_confidence is not None
     assert 0 <= result.pages[0].ocr_confidence < 0.8
     assert "vehicle maintenance logs" in result.pages[0].original_text.casefold()
     assert result.chunks[0].weak_ocr is True
     assert any("OCR" in warning for warning in result.warnings)
+
+
+def test_unrecognized_scanned_page_remains_partial(tmp_path: Path) -> None:
+    image = Image.new("RGB", (500, 300), "white")
+    pdf_path = tmp_path / "synthetic-blank-scan.pdf"
+    image.save(pdf_path, "PDF", resolution=300)
+
+    result = LocalFixtureIngestionAdapter(
+        FixedPassageEmbedder()
+    ).ingest(
+        "shared",
+        pdf_path,
+        {
+            "id": "SYN-OCR-002",
+            "version": "1",
+            "title": "Synthetic blank scanned page",
+            "document_type": "guide",
+            "language": "en",
+        },
+    )
+
+    assert result.status == "partial"
+    assert result.pages[0].weak_ocr is True
+    assert result.pages[0].original_text == ""
+    assert result.chunks == []
+
+
+def test_plain_text_file_is_ingested_as_utf8_page(tmp_path: Path) -> None:
+    path = tmp_path / "synthetic-arabic.txt"
+    text = "نص اصطناعي للاختبار المحلي."
+    path.write_text(text, encoding="utf-8")
+
+    result = LocalFixtureIngestionAdapter(FixedPassageEmbedder()).ingest(
+        "shared",
+        path,
+        {
+            "id": "SYN-TXT-001",
+            "version": "1",
+            "title": "Synthetic Arabic text",
+            "document_type": "txt",
+            "language": "ar",
+        },
+    )
+
+    assert result.status == "success"
+    assert result.pages[0].original_text == text
+    assert result.pages[0].weak_ocr is False
+    assert result.chunks[0].original_text == text
 
 
 def test_azure_page_ocr_keeps_provider_and_uses_cache_by_file_hash(tmp_path: Path) -> None:

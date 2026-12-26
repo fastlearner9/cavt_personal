@@ -18,7 +18,7 @@ from app.services.local_demo_search import LocalDemoSearchService
 
 def get_answer_generation_adapter() -> AnswerGenerationAdapter:
     if (
-        settings.gemini_enabled
+        settings.effective_gemini_enabled
         and settings.answer_mode.casefold() == "gemini"
         and not settings.demo_mode
         and settings.gemini_api_key is not None

@@ -110,12 +110,16 @@ class LocalFixtureIngestionAdapter:
         ]
 
         if weak_pages:
-            status = "partial"
+            has_unrecognized_pages = any(
+                page.weak_ocr and not page.original_text.strip()
+                for page in pages
+            )
+            status = "partial" if has_unrecognized_pages else "success"
             warnings = [
                 "One or more pages used OCR and have lower confidence; verify "
                 "their text against the original scan."
             ]
-            if any(page.weak_ocr and not page.original_text.strip() for page in pages):
+            if has_unrecognized_pages:
                 warnings.append(
                     "One or more scanned pages returned no OCR text and were not indexed."
                 )
@@ -146,6 +150,17 @@ class LocalFixtureIngestionAdapter:
             text = "\n".join(
                 paragraph.text for paragraph in document.paragraphs if paragraph.text
             )
+            if not text.strip():
+                return []
+            return [
+                DocumentPageIngestion(
+                    page_number=1,
+                    original_text=text,
+                    weak_ocr=False,
+                )
+            ]
+        if suffix == ".txt":
+            text = path.read_text(encoding="utf-8-sig")
             if not text.strip():
                 return []
             return [

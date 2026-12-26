@@ -117,6 +117,62 @@ Place PDF fixtures under `<fixture root>/<source>/<file_ref>.pdf`. `file_ref` is
 an opaque backend-issued token, not a path. The resolver accepts PDF files only
 and does not create or populate fixture files.
 
+## Offline folder import
+
+Folder imports are stored in a separate local PostgreSQL database. The importer
+derives its name by appending `_imported` to `DATABASE_URL`'s database name, or
+uses `IMPORTED_DATABASE_URL` when explicitly configured. The base and imported
+databases must be on the same local PostgreSQL server; importing to a remote
+database is rejected. The importer copies account and role records from the
+base database so users can sign in, but does not copy its documents.
+
+Use the existing local Docker PostgreSQL service and configure
+`backend/.env` with its loopback `DATABASE_URL`. Then:
+
+```bash
+make import DIR=incoming ARGS=--dry-run
+make import DIR=incoming
+```
+
+The dry run reads and locally extracts the files but does not create a database,
+write a manifest, or persist records. If `manifest.csv` is absent, a normal run
+creates `manifest.draft.csv` with blank permissions and imports nothing; review
+it, fill in the metadata and permissions, then save it as `manifest.csv`.
+Permissions are never inferred. A row with both permission columns blank is
+imported with no read ACL. The report includes counts for imported, skipped,
+failed, low-confidence OCR pages, and rows without permissions.
+
+`manifest.csv` must contain these columns:
+
+```text
+id,source,path,title,department,status,version,supersedes,date,due_date,reply_id,allowed_users,allowed_roles
+```
+
+`source` is `diwan` or `shared`; `path` is relative to the input directory and
+must stay inside it. Supported files are PDF, DOCX, and UTF-8 TXT. IDs must be
+unique within a source; use a distinct ID for each version and set
+`supersedes` to the prior ID. `reply_id`, when present, must identify a record
+in the same source. Dates use `YYYY-MM-DD`. Separate multiple usernames or role
+names in the ACL fields with semicolons. The names must already exist in the
+base database. Scanned PDFs use local Poppler and Tesseract with Arabic and
+English language data. Set up those local tools before importing scanned files.
+No file content is sent to Gemini, Azure, or another external service; E5
+embeddings also run locally in offline mode.
+
+To serve the imported database, set `CAVT_DATASET=imported` in the root `.env`
+and restart Compose. Imported data uses extractive answers and local Tesseract
+unless `IMPORTED_DATA_EXTERNAL_PROCESSING_APPROVED=true` is deliberately set.
+Remove imported records without affecting the synthetic database with:
+
+```bash
+make import-remove
+```
+
+The removal command deletes documents and their dependent records from the
+separate imported database, while retaining the copied login accounts and
+roles. The root `incoming/` directory is Git-ignored and is outside the
+`backend/` Docker build context.
+
 ## Password hashing
 
 `app/security.py` provides `hash_password` and `verify_password` using Argon2id

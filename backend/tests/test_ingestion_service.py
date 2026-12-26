@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 
@@ -28,6 +29,8 @@ class RecordingPersistenceService(DocumentIngestionPersistenceService):
         *,
         owner_id: int,
         actor_id: int | None = None,
+        allowed_user_ids: Sequence[int] | None = None,
+        allowed_role_ids: Sequence[int] | None = None,
     ) -> int:
         self.calls.append(
             {
@@ -35,6 +38,8 @@ class RecordingPersistenceService(DocumentIngestionPersistenceService):
                 "result": result,
                 "owner_id": owner_id,
                 "actor_id": actor_id,
+                "allowed_user_ids": allowed_user_ids,
+                "allowed_role_ids": allowed_role_ids,
             }
         )
         return 1

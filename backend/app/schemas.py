@@ -74,6 +74,7 @@ class DocumentMetadata(BaseModel):
     date: Date | None = None
     supersedes: str | None = None
     due_date: Date | None = None
+    reply_id: str | None = Field(default=None, max_length=255)
     closed_by: str | None = Field(default=None, max_length=255)
     partner: str | None = None
     content_hash: str | None = None

@@ -23,6 +23,9 @@ services:
         condition: service_healthy
     environment:
       DEMO_MODE: "false"
+      CAVT_DATASET: ${CAVT_DATASET:-synthetic}
+      IMPORTED_DATA_EXTERNAL_PROCESSING_APPROVED: ${IMPORTED_DATA_EXTERNAL_PROCESSING_APPROVED:-false}
+      IMPORTED_DATABASE_URL: ${IMPORTED_DATABASE_URL:-}
       EMBEDDING_MODE: e5
       ANSWER_MODE: ${ANSWER_MODE:-extractive}
       GEMINI_ENABLED: ${GEMINI_ENABLED:-false}

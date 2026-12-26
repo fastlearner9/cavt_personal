@@ -1,24 +1,34 @@
-.PHONY: synthetic eval eval-check eval-legacy eval-audit eval-phase3 browser-test load-test bootstrap-test live-eval live-load live-browser test demo docker-up docker-down
+.PHONY: synthetic import import-remove eval eval-check eval-legacy eval-audit eval-phase3 browser-test load-test bootstrap-test live-eval live-load live-browser test demo docker-up docker-down
 
 BACKEND_PYTHON := .venv/bin/python
 
 synthetic:
 	cd backend && $(BACKEND_PYTHON) -m app.synthetic_corpus
 
+import:
+	@test -n "$(DIR)" || (echo "Usage: make import DIR=incoming [ARGS=--dry-run]"; exit 2)
+	cd backend && CAVT_DATASET=imported HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+		GEMINI_ENABLED=false ANSWER_MODE=extractive \
+		$(BACKEND_PYTHON) -m app.folder_import "$(DIR)" $(ARGS)
+
+import-remove:
+	cd backend && CAVT_DATASET=imported \
+		$(BACKEND_PYTHON) -m app.folder_import --remove --confirm
+
 eval:
-	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
 		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
 		$(BACKEND_PYTHON) -m app.run_eval \
 		--questions eval/questions_judging_v1.jsonl --judging-split tune
 
 eval-check:
-	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
 		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
 		$(BACKEND_PYTHON) -m app.run_eval \
 		--questions eval/questions_judging_v1.jsonl --judging-split check
 
 eval-legacy eval-phase3:
-	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
 		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
 		$(BACKEND_PYTHON) -m app.run_eval --questions eval/questions_phase3.jsonl
 
@@ -26,35 +36,35 @@ eval-audit:
 	cd backend && $(BACKEND_PYTHON) -m app.eval_audit
 
 browser-test:
-	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
 		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
 		$(BACKEND_PYTHON) -m app.run_eval --browser-smoke
 
 load-test:
-	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
 		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
 		$(BACKEND_PYTHON) -m app.run_eval --load-test
 
 bootstrap-test:
-	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
 		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
 		BOOTSTRAP_SYNTHETIC_DATA=true $(BACKEND_PYTHON) -m app.run_eval \
 		--bootstrap-test
 
 live-eval:
-	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
 		$(BACKEND_PYTHON) -m app.live_evaluate
 
 live-load:
-	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
 		$(BACKEND_PYTHON) -m app.live_load_test
 
 live-browser:
-	cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 \
+	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 \
 		$(BACKEND_PYTHON) -m app.browser_smoke
 
 test:
-	cd backend && HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+	cd backend && CAVT_DATASET=synthetic HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
 		GEMINI_ENABLED=false ANSWER_MODE=extractive \
 		$(BACKEND_PYTHON) -m pytest -q -rs \
 		--ignore=tests/test_holdout_evaluate.py

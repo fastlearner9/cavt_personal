@@ -64,7 +64,11 @@ def get_document_ingestion_service() -> DocumentIngestionService:
         ) from None
     adapter = (
         LocalFixtureIngestionAdapter(
-            ocr_provider=settings.ocr_provider,
+            ocr_provider=(
+                settings.ocr_provider
+                if settings.external_processing_allowed
+                else "tesseract"
+            ),
             azure_endpoint=settings.azure_document_intelligence_endpoint,
             azure_key=(
                 settings.azure_document_intelligence_key.get_secret_value()
@@ -93,7 +97,11 @@ def get_local_upload_ingestion_service() -> DocumentIngestionService:
         ) from None
     return DocumentIngestionService(
         adapter=LocalFixtureIngestionAdapter(
-            ocr_provider=settings.ocr_provider,
+            ocr_provider=(
+                settings.ocr_provider
+                if settings.external_processing_allowed
+                else "tesseract"
+            ),
             azure_endpoint=settings.azure_document_intelligence_endpoint,
             azure_key=(
                 settings.azure_document_intelligence_key.get_secret_value()

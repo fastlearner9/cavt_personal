@@ -50,8 +50,30 @@ class DocumentIngestionPersistenceService:
         *,
         owner_id: int,
         actor_id: int | None = None,
+        allowed_user_ids: Sequence[int] | None = None,
+        allowed_role_ids: Sequence[int] | None = None,
     ) -> int:
         request, result = self._validate_inputs(request, result)
+        if (allowed_user_ids is None) != (allowed_role_ids is None):
+            raise DocumentIngestionPersistenceError(
+                "User and role ACLs must be provided together."
+            )
+        explicit_acls = allowed_user_ids is not None
+        user_ids = tuple(allowed_user_ids or ())
+        role_ids = tuple(allowed_role_ids or ())
+        for label, identifiers in (
+            ("user", user_ids),
+            ("role", role_ids),
+        ):
+            if any(
+                isinstance(identifier, bool)
+                or not isinstance(identifier, int)
+                or identifier <= 0
+                for identifier in identifiers
+            ) or len(set(identifiers)) != len(identifiers):
+                raise DocumentIngestionPersistenceError(
+                    f"Invalid {label} ACL identifiers."
+                )
         if result.status == "failed":
             raise FailedIngestionResultError(
                 "Failed ingestion results are not persisted."
@@ -94,6 +116,11 @@ class DocumentIngestionPersistenceService:
                     request,
                     document,
                 )
+                reply_document = self._resolve_reply_document(
+                    session,
+                    request,
+                    document,
+                )
 
                 if document is None:
                     document = Document(owner_id=owner_id)
@@ -104,6 +131,10 @@ class DocumentIngestionPersistenceService:
                     session.add(document)
 
                 self._apply_metadata(document, request, result)
+                if request.reply_id is not None or created:
+                    document.replied_by_id = (
+                        reply_document.id if reply_document is not None else None
+                    )
                 if superseded_document is not None:
                     document.logical_document_id = (
                         superseded_document.logical_document_id
@@ -113,23 +144,55 @@ class DocumentIngestionPersistenceService:
                     document.supersedes_document_id = None
 
                 session.flush()
-                owner_read_access = session.scalar(
-                    select(DocumentACL).where(
-                        DocumentACL.document_id == document.id,
-                        DocumentACL.user_id == document.owner_id,
-                        DocumentACL.permission == "read",
-                    )
-                )
-                if owner_read_access is None:
-                    session.add(
-                        DocumentACL(
-                            document_id=document.id,
-                            user_id=document.owner_id,
-                            permission="read",
+                if explicit_acls:
+                    session.execute(
+                        delete(DocumentACL).where(
+                            DocumentACL.document_id == document.id
                         )
                     )
+                    session.execute(
+                        delete(DocumentRoleACL).where(
+                            DocumentRoleACL.document_id == document.id
+                        )
+                    )
+                    session.add_all(
+                        DocumentACL(
+                            document_id=document.id,
+                            user_id=user_id,
+                            permission="read",
+                        )
+                        for user_id in user_ids
+                    )
+                    session.add_all(
+                        DocumentRoleACL(
+                            document_id=document.id,
+                            role_id=role_id,
+                            permission="read",
+                        )
+                        for role_id in role_ids
+                    )
+                else:
+                    owner_read_access = session.scalar(
+                        select(DocumentACL).where(
+                            DocumentACL.document_id == document.id,
+                            DocumentACL.user_id == document.owner_id,
+                            DocumentACL.permission == "read",
+                        )
+                    )
+                    if owner_read_access is None:
+                        session.add(
+                            DocumentACL(
+                                document_id=document.id,
+                                user_id=document.owner_id,
+                                permission="read",
+                            )
+                        )
 
-                if created and superseded_document is not None:
+                if (
+                    created
+                    and superseded_document is not None
+                    and not explicit_acls
+                ):
                     inherited_user_acls = session.scalars(
                         select(DocumentACL).where(
                             DocumentACL.document_id == superseded_document.id
@@ -292,6 +355,33 @@ class DocumentIngestionPersistenceService:
         if len(candidates) != 1:
             raise DocumentIngestionPersistenceError(
                 "Superseded source record is missing or ambiguous."
+            )
+        return candidates[0]
+
+    @staticmethod
+    def _resolve_reply_document(
+        session: Session,
+        request: DocumentIngestionRequest,
+        document: Document | None,
+    ) -> Document | None:
+        if request.reply_id is None:
+            return None
+        candidates = session.scalars(
+            select(Document)
+            .where(
+                Document.source == request.source,
+                Document.source_record_id == request.reply_id,
+            )
+            .with_for_update()
+        ).all()
+        candidates = [
+            candidate
+            for candidate in candidates
+            if document is None or candidate.id != document.id
+        ]
+        if len(candidates) != 1:
+            raise DocumentIngestionPersistenceError(
+                "Reply source record is missing or ambiguous."
             )
         return candidates[0]
 

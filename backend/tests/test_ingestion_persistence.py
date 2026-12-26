@@ -201,6 +201,61 @@ def test_persists_document_pages_chunks_and_audit_atomically(
     assert audit.resource_id == document_id
 
 
+def test_explicit_empty_acl_leaves_document_unreadable(
+    ingestion_session_factory: sessionmaker[Session],
+) -> None:
+    owner_id = create_owner(ingestion_session_factory)
+    document_id = make_persistence_service(ingestion_session_factory).persist(
+        make_request(),
+        make_result(),
+        owner_id=owner_id,
+        allowed_user_ids=(),
+        allowed_role_ids=(),
+    )
+
+    with ingestion_session_factory() as session:
+        assert session.scalars(
+            select(DocumentACL).where(DocumentACL.document_id == document_id)
+        ).all() == []
+        assert session.scalars(
+            select(DocumentRoleACL).where(
+                DocumentRoleACL.document_id == document_id
+            )
+        ).all() == []
+        assert session.scalar(
+            select(Document.id).where(
+                Document.id == document_id,
+                document_access_condition(owner_id, "read"),
+            )
+        ) is None
+
+
+def test_persists_reply_reference_by_source_record_id(
+    ingestion_session_factory: sessionmaker[Session],
+) -> None:
+    owner_id = create_owner(ingestion_session_factory)
+    service = make_persistence_service(ingestion_session_factory)
+    reply_document_id = service.persist(
+        make_request(record_id="reply-record"),
+        make_result(),
+        owner_id=owner_id,
+    )
+    source_request = make_request(record_id="source-record").model_copy(
+        update={"reply_id": "reply-record"}
+    )
+
+    source_document_id = service.persist(
+        source_request,
+        make_result(),
+        owner_id=owner_id,
+    )
+
+    with ingestion_session_factory() as session:
+        source_document = session.get(Document, source_document_id)
+    assert source_document is not None
+    assert source_document.replied_by_id == reply_document_id
+
+
 def test_successful_reingestion_replaces_content_without_duplicate_document(
     ingestion_session_factory: sessionmaker[Session],
 ) -> None:

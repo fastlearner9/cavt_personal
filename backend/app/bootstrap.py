@@ -5,6 +5,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.ai.search_e5 import MultilingualE5QueryEmbeddingAdapter
+from app.config import settings
 from app.database import get_engine
 from app.models import Chunk, Document, DocumentPage
 from app.postgres_seed import seed
@@ -101,6 +102,11 @@ def _sync_procurement_fixture(engine: Engine) -> bool:
 
 
 def run() -> dict:
+    if settings.cavt_dataset == "imported":
+        return {
+            "synthetic_seeded": False,
+            "reason": "imported dataset is active",
+        }
     enabled = os.environ.get(
         "BOOTSTRAP_SYNTHETIC_DATA",
         "false",

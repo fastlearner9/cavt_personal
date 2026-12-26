@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -62,6 +62,8 @@ class DocumentIngestionService:
         *,
         owner_id: int,
         actor_id: int | None = None,
+        allowed_user_ids: Sequence[int] | None = None,
+        allowed_role_ids: Sequence[int] | None = None,
     ) -> DocumentIngestionResponse:
         metadata = DocumentMetadata.model_validate(
             request.model_dump(exclude={"source", "file_ref"})
@@ -91,6 +93,8 @@ class DocumentIngestionService:
                 validated_result,
                 owner_id=owner_id,
                 actor_id=actor_id,
+                allowed_user_ids=allowed_user_ids,
+                allowed_role_ids=allowed_role_ids,
             )
         except DocumentIngestionPersistenceError as exc:
             raise DocumentIngestionServiceError(

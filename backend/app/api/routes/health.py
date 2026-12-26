@@ -27,6 +27,14 @@ def ready(db: Session = Depends(get_db)) -> dict[str, object]:
         retrieval_ready = True
         answer_ready = True
         mode = "synthetic-demo"
+    elif (
+        settings.cavt_dataset == "imported"
+        and not settings.imported_data_external_processing_approved
+    ):
+        embedding_ready = settings.embedding_mode.casefold() == "e5"
+        retrieval_ready = embedding_ready
+        answer_ready = True
+        mode = "extractive"
     elif settings.embedding_mode.casefold() == "e5":
         embedding_ready = True
         retrieval_ready = True
@@ -51,6 +59,6 @@ def ready(db: Session = Depends(get_db)) -> dict[str, object]:
             "retrieval": retrieval_ready,
             "answer": answer_ready,
             "gemini_configured": gemini_configured,
-            "gemini_enabled": settings.gemini_enabled,
+            "gemini_enabled": settings.effective_gemini_enabled,
         },
     }
