@@ -53,9 +53,10 @@ which is below the application's 0.8 low-confidence threshold.
   and 585 PostgreSQL fixture setup errors. The adapter failures found in that
   run were fixed and the focused suite above passed afterward; the full suite
   has not been rerun because the database is still unavailable.
-- `make eval` currently rejects the extractive tune invocation: the evaluator
-  marks the official tune file as generated-tune mode and requires Gemini.
-  No current tuning delta is claimed.
+- The extractive/Gemini tune-mode guard was fixed in a later commit and its
+  three configuration tests pass. `make eval` now passes the mode check but
+  stops because PostgreSQL at `127.0.0.1:5433` refuses the connection. No
+  current tuning delta is claimed.
 - `make load-test` failed before starting the app because port 5433 refused the
   PostgreSQL connection. Three-user latency, errors, CPU, and peak RAM were
   not measured.
