@@ -490,61 +490,6 @@ class AnswerOrchestrationService:
             )
             for claim in result.claims
         ]
-        for current_item in hydrated:
-            current_chunk_id = current_item.evidence.chunk_id
-            current_citation_id = citations_by_chunk_id.get(current_chunk_id)
-            if current_citation_id is None:
-                continue
-            current_citation = next(
-                citation for citation in citations
-                if citation.id == current_citation_id
-            )
-            for previous in current_citation.previous_versions:
-                previous_row = self._session.execute(
-                    select(Document, Chunk)
-                    .join(Chunk, Chunk.document_id == Document.id)
-                    .where(
-                        Document.id == previous.document_id,
-                        document_access_condition(user_id, "read"),
-                    )
-                    .order_by(Chunk.page_number, Chunk.chunk_index)
-                    .limit(1)
-                ).first()
-                if previous_row is None:
-                    continue
-                previous_document, previous_chunk = previous_row
-                previous_citation_id = f"c{len(citations) + 1}"
-                citations.append(
-                    AskCitation(
-                        id=previous_citation_id,
-                        document_id=(previous_document.source_record_id or previous_document.id),
-                        reference=previous_document.reference,
-                        page=previous_chunk.page_number,
-                        title=previous_document.title,
-                        source=(
-                            previous_document.source
-                            if previous_document.source in {"diwan", "shared"}
-                            else None
-                        ),
-                        status=previous_document.status,
-                        date=previous_document.date,
-                        language=previous_document.language,
-                        version=previous_document.version,
-                        quote=previous_chunk.original_text,
-                        previous_versions=[],
-                    )
-                )
-                history_label = "نسخة سابقة" if request.locale == "ar" else "Previous version"
-                status_label = previous_document.status or ("غير محدد" if request.locale == "ar" else "status unknown")
-                items.append(
-                    AskItem(
-                        date=previous_document.date,
-                        status=previous_document.status,
-                        text=f"{history_label}: {previous_document.title} ({status_label}, version {previous_document.version})",
-                        citation_ids=[previous_citation_id],
-                        record_id=previous_document.source_record_id or previous_document.reference,
-                    )
-                )
         warnings = [
             AskWarning(
                 code=warning.code,
