@@ -39,12 +39,24 @@ from app.synthetic_corpus import generate
 HOST = "127.0.0.1"
 
 
-def _validate_database() -> None:
+def _validate_database(*, allow_generated_tune: bool = False) -> None:
     if settings.demo_mode:
         raise RuntimeError("Evaluation requires DEMO_MODE=false.")
     if settings.embedding_mode != "e5":
         raise RuntimeError("Evaluation requires EMBEDDING_MODE=e5.")
-    if settings.gemini_enabled or settings.answer_mode != "extractive":
+    if allow_generated_tune:
+        if not settings.gemini_enabled or settings.answer_mode.casefold() != "gemini":
+            raise RuntimeError(
+                "Generated tuning evaluation requires Gemini enabled and ANSWER_MODE=gemini."
+            )
+        if (
+            settings.gemini_api_key is None
+            or not settings.gemini_api_key.get_secret_value().strip()
+        ):
+            raise RuntimeError(
+                "Generated tuning evaluation requires GEMINI_API_KEY."
+            )
+    elif settings.gemini_enabled or settings.answer_mode != "extractive":
         raise RuntimeError("Evaluation requires Gemini disabled and extractive answers.")
     if settings.database_url is None:
         raise RuntimeError("Evaluation requires DATABASE_URL.")
@@ -212,7 +224,13 @@ def run(
     if os.environ.get("HF_HUB_OFFLINE") != "1":
         raise RuntimeError("Evaluation requires HF_HUB_OFFLINE=1.")
 
-    _validate_database()
+    generated_tune_allowed = (
+        questions_path is not None
+        and questions_path.resolve()
+        == (BACKEND_DIR / "eval" / "questions_judging_v1.jsonl").resolve()
+        and judging_split == "tune"
+    )
+    _validate_database(allow_generated_tune=generated_tune_allowed)
     original_settings_url, database_url, database_name = (
         _create_isolated_database()
     )

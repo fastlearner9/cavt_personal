@@ -85,9 +85,13 @@ REFERENCE_NUMBER_PATTERN = re.compile(
     re.IGNORECASE,
 )
 FOLLOW_UP_PATTERN = re.compile(
-    r"^(?:and\b|also\b|what about\b|who\b|when\b|where\b|why\b|how\b|"
-    r"is it\b|does it\b|did it\b|was it\b|من\b|ومن\b|ومتى\b|وأين\b|"
-    r"وماذا\b|وما\b|هل هو\b|من المسؤول\b|من يتولى\b)",
+    r"^(?:and\b|also\b|what about\b|is it\b|does it\b|did it\b|"
+    r"was it\b|will it\b|can it\b|could it\b|"
+    r"(?:who|when|where|why|how|what|which)\b.*\b"
+    r"(?:it|that|this|they|them|these|those)\b|"
+    r"و(?:من|متى|أين|اين|ماذا|ما|كيف)\b|هل هو\b|"
+    r"(?:من|متى|أين|اين|لماذا|كيف|ماذا|ما)\b.*"
+    r"(?:ذلك|هذا|هذه|تلك|هو|هي|هم|هن))",
     re.IGNORECASE,
 )
 

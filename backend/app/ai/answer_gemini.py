@@ -1,5 +1,7 @@
 import json
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -155,7 +157,12 @@ class GeminiAnswerGenerationAdapter:
             if not transient:
                 break
             if attempt == 0:
-                time.sleep(1.0)
+                retry_after = self._retry_after_seconds(response)
+                if retry_after > 60:
+                    raise AnswerGenerationError(
+                        "Gemini requested a retry delay longer than 60 seconds."
+                    )
+                time.sleep(retry_after)
                 continue
             raise AnswerGenerationError(
                 f"Gemini returned HTTP {response.status_code} after retry."
@@ -181,6 +188,25 @@ class GeminiAnswerGenerationAdapter:
             raise AnswerGenerationError(
                 "Gemini returned an unreadable response."
             ) from exc
+
+    @staticmethod
+    def _retry_after_seconds(response: httpx.Response) -> float:
+        value = response.headers.get("Retry-After")
+        if value:
+            try:
+                return max(0.1, float(value))
+            except ValueError:
+                try:
+                    retry_at = parsedate_to_datetime(value)
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=timezone.utc)
+                    return max(
+                        0.1,
+                        (retry_at - datetime.now(timezone.utc)).total_seconds(),
+                    )
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        return 15.0 if response.status_code == 429 else 1.0
 
     @staticmethod
     def _answer_prompt(

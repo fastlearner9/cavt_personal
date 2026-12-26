@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.answer_mock import MockAnswerGenerationAdapter
 from app.ai.answer_reranker import CrossEncoderAnswerReranker
-from app.auth import document_access_condition
+from app.auth import create_access_token, document_access_condition
 from app.database import get_engine
 from app.models import Chunk, Document, User
 from app.services.answer_orchestration import AnswerOrchestrationService
@@ -224,6 +224,7 @@ def run_phase3_evaluation(
             user_role = question["user"]
             username = f"cavt-{user_role}"
             user = users[username]
+            tokens[user_role] = create_access_token(user.id)
             headers = {"Authorization": f"Bearer {tokens[user_role]}"}
 
             search_started = time.perf_counter()

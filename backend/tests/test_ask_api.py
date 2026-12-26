@@ -32,6 +32,7 @@ from app.models import (
 from app.schemas import AskRequest
 from app.services.document_search import DocumentSearchResult
 from app.services.answer_orchestration import AnswerOrchestrationService
+from app.services.answer_orchestration import FOLLOW_UP_PATTERN
 from app.services.answer_context import clear_all_answer_contexts
 from app.services.ask_rate_limit import ask_rate_limiter
 
@@ -938,6 +939,23 @@ def test_follow_up_reuses_only_user_record_context_and_rechecks_acl(
     )
     assert other_response.status_code == 200
     assert [item["document_id"] for item in other_response.json()["citations"]] == ["FOLLOW-3"]
+
+
+@pytest.mark.parametrize(
+    ("question", "is_follow_up"),
+    [
+        ("How many approvals are needed?", False),
+        ("من الموظف الذي اتخذ القرار؟", False),
+        ("Who handles it?", True),
+        ("And where is it filed?", True),
+        ("ومن يتولى ذلك؟", True),
+    ],
+)
+def test_follow_up_detection_requires_contextual_reference(
+    question: str,
+    is_follow_up: bool,
+) -> None:
+    assert bool(FOLLOW_UP_PATTERN.search(question.strip())) is is_follow_up
 
 
 def test_ask_abstains_when_claim_contains_unsupported_facts(

@@ -46,7 +46,7 @@ These are the baseline run’s measured results. Later comparisons must use the 
 
 The stricter claim checks remove unsupported generated/extractive claims and improve measured abstention and citation correctness, with a modest latency increase. False refusals remain and citation correctness is still incomplete. These are tuning-set measurements, not a generalization claim; generated mode remains disabled by default until it passes the required fresh blind evaluation.
 
-## Current grounded-assistant branch comparison
+## Pre-follow-up-fix grounded-assistant run (superseded)
 
 **Run date:** 2026-12-26
 
@@ -63,4 +63,25 @@ The stricter claim checks remove unsupported generated/extractive claims and imp
 - Search latency p50/p95: **0.0255 / 0.0453 seconds**; answer latency p50/p95: **0.6455 / 1.5194 seconds**.
 - Provider fallbacks: **not exercised by this run** because Gemini was disabled and the extractive adapter was selected directly.
 
-The citation fraction improved, though it has one fewer correct citation and four fewer evaluated citation cases than the original baseline. False answers declined while false refusals increased by one. These are tuning-only outcomes and do not meet the fresh blind-set release gate.
+This was the run before correcting follow-up detection. Its two changed outcomes are detailed below; do not use these metrics as the current extractive result.
+
+## Phase 3 versus corrected current extractive results
+
+The Phase 3 reference was replayed at `f4f2285` and compared against the current branch before the follow-up fix, then replayed again after that fix. All 70 tuning responses (state, answer text, and citation IDs) matched Phase 3 after the fix.
+
+Before the fix, exactly two outcomes changed:
+
+| Question | Phase 3 | Current before fix | Cause |
+| --- | --- | --- | --- |
+| JDG-011 | Answered with `SYN-121` | Insufficient, no citation | `d97f172` treated a standalone “How often…” question as a follow-up and restricted evidence to the prior active record. |
+| JDG-092 | Insufficient, no citation | Answered with superseded `SYN-125` | `d97f172` treated standalone Arabic “من الموظف…” as a follow-up and reused the prior record. |
+
+The follow-up detector now requires an explicit continuation cue or a contextual pronoun/demonstrative. The corrected replay restored both outcomes without question-ID-specific logic.
+
+Corrected extractive results: **59/70 strict evaluator passes**, citation correctness **26/38 (0.6842)**, false answers **0**, false refusals **3**, leakage **0**, fallback count **0**, answer latency p50/p95 **0.7972 / 1.5020 seconds**. “Strict evaluator pass” means the existing retrieval/citation/abstention checks passed; it is not a human judgment of prose quality.
+
+## Gemini-enabled tuning attempt
+
+The generated run used only the synthetic tuning split and paced requests at one every 15 seconds. Its first attempt ran past the evaluator JWT’s 30-minute lifetime and stopped at an expired token; the in-memory answers from that attempt were not saved. The evaluator now refreshes its synthetic user token per question and checkpoints each response.
+
+The resumed attempt received HTTP 429 twice, on the first two questions; each response fell back to extractive after the adapter’s single retry. The run was stopped at that rate limit. It produced **0 direct Gemini answers and 2 extractive fallbacks**. Both fallback responses cited the expected synthetic record `SYN-001`; measured API latency was 16.60 and 17.22 seconds. No full-split generated metrics are available, and these two fallbacks are not counted as generated answers. Gemini remains disabled by default.
