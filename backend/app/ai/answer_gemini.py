@@ -277,11 +277,34 @@ class GeminiAnswerGenerationAdapter:
             "evidence": evidence_payload,
         }
         if task == "agreements":
+            required_records: list[dict[str, str | int]] = []
+            seen_records: set[str] = set()
+            for item in evidence:
+                metadata = item.metadata
+                if metadata is None or metadata.kind not in {
+                    "agreement", "meeting_minutes", "correspondence"
+                }:
+                    continue
+                record_id = metadata.id or str(item.document_id)
+                if record_id in seen_records:
+                    continue
+                seen_records.add(record_id)
+                required_records.append(
+                    {
+                        "record_id": record_id,
+                        "evidence_id": item.chunk_id,
+                        "kind": metadata.kind,
+                        "date": item.date.isoformat() if item.date else "",
+                    }
+                )
+            request_payload["required_summary_records"] = required_records
             request_payload["summary_requirements"] = (
                 "Write 3 to 5 concise dated sentences in chronological order. "
                 "When the evidence contains an agreement, meeting minutes, and "
                 "correspondence, include one distinct sentence about each of "
-                "those records, using their dates and citing each record. Give "
+                "those records, using their dates and citing each record. Include "
+                "one sentence and its evidence_id for every row in "
+                "required_summary_records. Give "
                 "each factual sentence its own claim. Do not omit a supplied "
                 "record type."
             )

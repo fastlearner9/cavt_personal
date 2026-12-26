@@ -106,8 +106,14 @@ def test_gemini_answer_requires_valid_contract(monkeypatch) -> None:
 
 def test_agreement_prompt_requests_dated_summaries_and_supplies_record_metadata() -> None:
     evidence = _evidence(7, "Partner Delta agreed to quarterly service summaries.")
+    evidence.date = date(2026, 4, 4)
     evidence.metadata = evidence.metadata.model_copy(
-        update={"id": "SYN-121", "partner": "Partner Delta", "version": "1"}
+        update={
+            "id": "SYN-121",
+            "partner": "Partner Delta",
+            "version": "1",
+            "kind": "agreement",
+        }
     )
 
     prompt = json.loads(
@@ -122,6 +128,14 @@ def test_agreement_prompt_requests_dated_summaries_and_supplies_record_metadata(
     assert "3 to 5 concise dated sentences" in prompt["summary_requirements"]
     assert prompt["evidence"][0]["record"]["id"] == "SYN-121"
     assert prompt["evidence"][0]["status"] == "approved"
+    assert prompt["required_summary_records"] == [
+        {
+            "record_id": "SYN-121",
+            "evidence_id": 7,
+            "kind": "agreement",
+            "date": "2026-04-04",
+        }
+    ]
 
 
 def test_gemini_maps_needs_clarification_without_claims(monkeypatch) -> None:
