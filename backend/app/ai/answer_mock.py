@@ -308,6 +308,57 @@ class MockAnswerGenerationAdapter:
             and any(marker in normalized for marker in version_markers)
         )
 
+    @staticmethod
+    def _requested_version_number(question: str) -> str | None:
+        normalized = normalize_arabic(question).casefold()
+        ordinals = {
+            "first": "1",
+            "second": "2",
+            "third": "3",
+            "fourth": "4",
+            "fifth": "5",
+            "الاول": "1",
+            "الاولى": "1",
+            "الثاني": "2",
+            "الثانيه": "2",
+            "الثالث": "3",
+            "الثالثه": "3",
+            "الرابع": "4",
+            "الرابعه": "4",
+            "الخامس": "5",
+            "الخامسه": "5",
+        }
+        numeral = r"(\d{1,3})(?:st|nd|rd|th)?"
+        version_nouns = r"(?:version|edition|(?:ال)?نسخه|(?:ال)?اصدار)"
+        for pattern in (
+            rf"\b{version_nouns}\s+(?:number\s+)?{numeral}\b",
+            rf"\b{numeral}\s+{version_nouns}\b",
+            rf"\b(first|second|third|fourth|fifth)\s+{version_nouns}\b",
+            rf"(?:{version_nouns})\s+(الاول|الاولى|الثاني|الثانيه|"
+            rf"الثالث|الثالثه|الرابع|الرابعه|الخامس|الخامسه)\b",
+        ):
+            match = re.search(pattern, normalized)
+            if match:
+                value = next(group for group in match.groups() if group is not None)
+                return ordinals.get(value, str(int(value)) if value.isdigit() else None)
+        return None
+
+    @staticmethod
+    def _asks_which_version_replaced_an_earlier_one(question: str) -> bool:
+        normalized = normalize_arabic(question).casefold()
+        return bool(
+            re.search(
+                r"\b(?:which|what)\s+(?:(?:version|edition|procedure|rule)\s+)?"
+                r"(?:replaced|superseded)\b",
+                normalized,
+            )
+            or re.search(
+                r"(?:اي|ما)\s+(?:(?:نسخه|اصدار|اجراء|قاعده)\s+)?"
+                r"(?:الذي\s+|التي\s+)?(?:استبدل|حلت\s+محل|حل\s+محل)",
+                normalized,
+            )
+        )
+
     @classmethod
     def _same_topic(
         cls,
@@ -421,6 +472,44 @@ class MockAnswerGenerationAdapter:
                     claims=[AnswerClaim(text=item.quote, chunk_ids=[item.chunk_id]) for item in pair],
                     warnings=[], answer_adapter="extractive",
                 )
+        requested_version = self._requested_version_number(question)
+        if requested_version is not None:
+            requested_items = [
+                item
+                for item in ranked
+                if item.metadata is not None
+                and item.metadata.version == requested_version
+            ]
+            if not requested_items:
+                return AnswerGenerationResult(
+                    answer="",
+                    state="insufficient",
+                    claims=[],
+                    warnings=[],
+                    answer_adapter="extractive",
+                )
+            requested_chunk_ids = {item.chunk_id for item in requested_items}
+            ranked = requested_items + [
+                item for item in ranked if item.chunk_id not in requested_chunk_ids
+            ]
+        elif self._asks_which_version_replaced_an_earlier_one(question):
+            pair = self._version_pair(evidence)
+            current_items = (
+                [pair[0]]
+                if pair is not None
+                else [
+                    item
+                    for item in ranked
+                    if item.status in {"approved", "active"}
+                ]
+            )
+            if current_items:
+                current_chunk_ids = {item.chunk_id for item in current_items}
+                ranked = current_items + [
+                    item
+                    for item in ranked
+                    if item.chunk_id not in current_chunk_ids
+                ]
         pair = self._version_pair(evidence)
         normalized_question = normalize_arabic(question).casefold()
         if pair and any(marker in normalized_question for marker in (

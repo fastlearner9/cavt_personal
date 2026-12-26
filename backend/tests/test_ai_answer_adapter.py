@@ -317,6 +317,77 @@ def test_version_comparison_uses_linked_current_and_previous_versions() -> None:
     assert [claim.chunk_ids for claim in result.claims] == [[1], [125]]
 
 
+def _linked_versions() -> tuple[AnswerEvidence, AnswerEvidence]:
+    previous = _evidence(
+        31,
+        quote="The earlier procedure lists supplier identity checks.",
+    ).model_copy(
+        update={
+            "status": "superseded",
+            "metadata": _evidence(31).metadata.model_copy(
+                update={"id": "prior-record", "version": "2"}
+            ),
+        }
+    )
+    current = _evidence(
+        32,
+        quote="The approved procedure requires documented budget approval.",
+    ).model_copy(
+        update={
+            "metadata": _evidence(32).metadata.model_copy(
+                update={
+                    "id": "current-record",
+                    "version": "3",
+                    "supersedes": "prior-record",
+                }
+            ),
+        }
+    )
+    return current, previous
+
+
+def test_explicit_version_question_selects_only_the_requested_version() -> None:
+    current, previous = _linked_versions()
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="ما المتطلب الوارد في إجراء المشتريات السابق، الإصدار الثاني؟",
+        locale="ar",
+        evidence=[current, previous],
+    )
+
+    assert result.state == "answered"
+    assert [claim.chunk_ids for claim in result.claims] == [[previous.chunk_id]]
+
+
+def test_replacement_question_selects_the_current_linked_version() -> None:
+    current, previous = _linked_versions()
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="Which version replaced the earlier procedure?",
+        locale="en",
+        evidence=[previous, current],
+    )
+
+    assert result.state == "answered"
+    assert [claim.chunk_ids for claim in result.claims] == [[current.chunk_id]]
+
+
+def test_explicit_unavailable_version_abstains_instead_of_citing_another() -> None:
+    current, _previous = _linked_versions()
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="What does version 8 require?",
+        locale="en",
+        evidence=[current],
+    )
+
+    assert result.state == "insufficient"
+    assert result.claims == []
+
+
 def test_filing_intent_prioritizes_guide_over_report() -> None:
     report = _evidence(3, quote="The training report lists attendee totals.")
     guide = _evidence(118, quote="Training reports belong in /Demo/Training/Reports.").model_copy(
