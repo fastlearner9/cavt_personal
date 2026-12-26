@@ -185,6 +185,51 @@ def test_mock_conflict_answer_cites_two_different_status_passages() -> None:
     assert [claim.chunk_ids for claim in result.claims] == [[117], [119]]
 
 
+def test_mock_conflict_does_not_substitute_an_unrelated_version_pair() -> None:
+    previous = _evidence(
+        125,
+        quote="Superseded procurement procedure version 2 required supplier checks.",
+    ).model_copy(
+        update={
+            "status": "superseded",
+            "metadata": _evidence(125).metadata.model_copy(
+                update={"id": "SYN-125", "version": "2"}
+            ),
+        }
+    )
+    current = _evidence(
+        1,
+        quote="Approved procurement procedure version 3 requires budget approval.",
+    ).model_copy(
+        update={
+            "metadata": _evidence(1).metadata.model_copy(
+                update={"id": "SYN-001", "version": "3", "supersedes": "SYN-125"}
+            ),
+        }
+    )
+    draft = _evidence(
+        117,
+        quote="Synthetic contradiction: procurement approval is still draft.",
+    )
+    superseded = _evidence(
+        119,
+        quote="Synthetic contradiction: procurement approval was superseded.",
+    ).model_copy(update={"status": "superseded"})
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question=(
+            "Compare the record stating approval is still pending with the "
+            "archived decision that says it was replaced."
+        ),
+        locale="en",
+        evidence=[current, previous, draft, superseded],
+    )
+
+    assert result.state == "conflict"
+    assert [claim.chunk_ids for claim in result.claims] == [[117], [119]]
+
+
 def test_agreement_task_returns_partner_evidence_in_date_order() -> None:
     agreement = _evidence(
         121,

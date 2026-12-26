@@ -297,9 +297,16 @@ class MockAnswerGenerationAdapter:
     @classmethod
     def _is_version_comparison(cls, question: str) -> bool:
         normalized = normalize_arabic(question).casefold()
-        return any(marker in normalized for marker in (
-            "compare", "comparison", "version difference", "قارن", "مقارنة", "مقارنه",
-        ))
+        comparison_markers = (
+            "compare", "comparison", "contrast", "قارن", "مقارنة", "مقارنه",
+        )
+        version_markers = (
+            "version", "versions", "procedure", "procedures", "إصدار", "نسخة", "إجراء",
+        )
+        return (
+            any(marker in normalized for marker in comparison_markers)
+            and any(marker in normalized for marker in version_markers)
+        )
 
     @classmethod
     def _same_topic(
