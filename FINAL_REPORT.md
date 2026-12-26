@@ -6,7 +6,7 @@
 
 CAVT searches synthetic records with PostgreSQL 18/pgvector, full-text and
 vector retrieval combined by RRF, then applies an offline ONNX sentence
-reranker. It returns extractive, source-cited answers; unauthorised evidence
+passage-window reranker. It returns extractive, source-cited answers; unauthorised evidence
 is ACL-filtered and rechecked before answer generation. The bilingual UI
 supports PDF/DOCX uploads, local OCR for scanned PDFs, evidence-backed
 follow-up lists, and filing previews that require reviewer confirmation.
@@ -32,10 +32,19 @@ the quality, citation, or abstention target rates are met consistently.
 Holdout v2 question-level results remain in
 [`HOLDOUT_RESULTS.md`](./HOLDOUT_RESULTS.md).
 
+An additional 20-question dev-check run used `app.run_eval --holdout` on
+`backend/eval/cavt_dev_check.jsonl`: the baseline was 11/20 passed, 8/10
+citations, and 2 false answers. After general passage selection, status, and
+record-number grounding fixes, it measured 19/20 passed, recall@5 1.0 in both
+languages, citations 10/10, false answers/refusals 0/0, leakage 0, and p95
+2.18 s Arabic / 1.806 s English. Its sole remaining failure is an English
+required phrase in a row whose Arabic answer and quote are otherwise grounded.
+This is a dev-check result, not holdout v3.
+
 ## Security, browser, and capacity evidence
 
 The test corpus contains 125 synthetic records, 15 restricted. The latest
-`make test` passed **847**, failed **0**, skipped **1** (Surya unavailable;
+`make test` passed **851**, failed **0**, skipped **1** (Surya unavailable;
 not counted as passed). Latest `make browser-test` passed T1–T6, including
 English and Arabic Partner Delta timeline summaries citing dated records
 `SYN-121`, `SYN-122`, and `SYN-123`. It also verified Auto language detection,
@@ -54,18 +63,19 @@ empty output. These measurements do not establish real-world OCR quality.
 
 ## Known gaps and reproduction
 
-The prior-revision check set measured Arabic recall 0.40 and citation
-correctness 40%; it was not rerun after the UI/corpus correction. The latest
-tuning run still has only 44.19% strict citation correctness overall and five
-false answers. No live DIWAN/shared-folder connector exists.
+The prior-revision 30-question check set measured Arabic recall 0.40 and
+citation correctness 40%; it was not rerun. The 70-question tuning result
+(44.19% strict citations and five false answers) predates the latest general
+reranker and abstention fixes and was not rerun afterward. No live
+DIWAN/shared-folder connector exists.
 Docker reboot recovery and physically disconnected-network startup have not
 been verified. Surya is skipped, not passed. The system has not undergone
 institutional approval or production security review.
 
 Reproduce the measured suites with `make test`, `make eval`, `make eval-check`,
 `make load-test`, and `make browser-test`. The latest tuning measurement used
-the current bilingual corpus and source code worktree; the check split remains
-the one-time result from `3953de9`.
+the current bilingual corpus before the dev-check-driven reranker and
+abstention changes; the check split remains the one-time result from `3953de9`.
 Start the local demo with `make demo`; the local seeded accounts use password
 `1234`: `cavt-staff`, `cavt-staff-two`, `cavt-reviewer`, and
 `cavt-load-observer`. Holdout v3 has not been supplied or run.

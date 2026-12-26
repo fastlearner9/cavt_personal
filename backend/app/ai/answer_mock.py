@@ -14,6 +14,9 @@ from app.ai.answer import (
 from app.text_normalization import arabic_search_aliases, normalize_arabic
 
 
+RERANKER_STATUS_TIE_MARGIN = 0.01
+
+
 class MockAnswerGenerationAdapter:
     """Return deterministic extractive output; no real AI generation is performed."""
 
@@ -131,6 +134,32 @@ class MockAnswerGenerationAdapter:
                         for item in ranked
                         if item.chunk_id not in superseded_ids
                     ]
+            top_score = ranked[0].reranker_score or 0.0
+            near_tied = [
+                item
+                for item in ranked
+                if top_score - (item.reranker_score or 0.0)
+                <= RERANKER_STATUS_TIE_MARGIN
+            ]
+            status_priority = {
+                "active": 0,
+                "approved": 0,
+                "draft": 1,
+                "pending": 1,
+                "superseded": 2,
+            }
+            preferred = min(
+                near_tied,
+                key=lambda item: (
+                    status_priority.get(item.status or "", 3),
+                    -(item.reranker_score or 0.0),
+                ),
+            )
+            if preferred.chunk_id != ranked[0].chunk_id:
+                preferred_id = preferred.chunk_id
+                return [preferred] + [
+                    item for item in ranked if item.chunk_id != preferred_id
+                ]
             return ranked
 
         question_tokens = self._tokens(ranking_question)

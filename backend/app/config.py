@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     embedding_mode: str = "disabled"
     abstention_min_rrf_score: float = 0.016
     ingestion_mode: str = "mock"
+    demo_password: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-2.5-flash"
     document_fixture_root: Path = BACKEND_DIR / "fixtures"
@@ -31,3 +32,14 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def require_demo_password() -> str:
+    if settings.demo_password is None:
+        raise RuntimeError(
+            "DEMO_PASSWORD must be set in the private environment file."
+        )
+    value = settings.demo_password.get_secret_value()
+    if not value:
+        raise RuntimeError("DEMO_PASSWORD must not be empty.")
+    return value

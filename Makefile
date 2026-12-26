@@ -70,7 +70,7 @@ demo:
 		echo "CAVT did not become ready; inspect with: docker compose logs app"; \
 		exit 1; \
 	fi
-	@printf '\nCAVT is ready: http://127.0.0.1:8000\nDemo password: 1234 (local synthetic data only)\nUsers: cavt-staff, cavt-staff-two, cavt-reviewer, cavt-load-observer\n'
+	@printf '\nCAVT is ready: http://127.0.0.1:8000\nDemo password: configured by DEMO_PASSWORD in the root .env file\nUsers: cavt-staff, cavt-staff-two, cavt-reviewer, cavt-load-observer\n'
 
 docker-up:
 	docker compose up --build

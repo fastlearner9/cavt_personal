@@ -26,6 +26,7 @@ def test_tesseract_ocr_benchmark_runs_eight_synthetic_pages(tmp_path):
     assert benchmark["pages"] == 8
     assert benchmark["quality"]["clean"]["pages"] == 6
     assert benchmark["quality"]["low_quality"]["pages"] == 2
+    assert benchmark["empty_pages"] == []
     assert benchmark["sample"]["raw_output"]
     assert (tmp_path / "ocr_sample.png").is_file()
 

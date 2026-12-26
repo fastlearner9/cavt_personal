@@ -30,6 +30,7 @@ services:
       TRANSFORMERS_OFFLINE: "1"
       HF_HOME: /root/.cache/huggingface
       BOOTSTRAP_SYNTHETIC_DATA: "true"
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?Set DEMO_PASSWORD in the root .env file}
       DATABASE_URL: postgresql://cavt:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}@postgres:5432/cavt_test?sslmode=disable
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in the root .env file}
     ports:

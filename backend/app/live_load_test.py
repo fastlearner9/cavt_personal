@@ -8,15 +8,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import document_access_condition
+from app.config import require_demo_password
 from app.database import get_engine
 from app.models import Document, DocumentACL, User
 from app.security import hash_password
 
 
-USERS = (
-    ("cavt-staff", "1234"),
-    ("cavt-reviewer", "1234"),
-    ("cavt-load-observer", "1234"),
+USERNAMES = (
+    "cavt-staff",
+    "cavt-reviewer",
+    "cavt-load-observer",
 )
 
 
@@ -27,6 +28,7 @@ def run(base_url: str = "http://127.0.0.1:8765", requests: int = 100) -> dict:
     statuses = []
     permission_violations = []
     result_rows_checked = 0
+    demo_password = require_demo_password()
 
     with httpx.Client(base_url=base_url, timeout=60) as client:
         with Session(get_engine()) as session:
@@ -36,11 +38,12 @@ def run(base_url: str = "http://127.0.0.1:8765", requests: int = 100) -> dict:
             if observer is None:
                 observer = User(
                     username="cavt-load-observer",
-                    password_hash=hash_password("1234"),
+                    password_hash=hash_password(demo_password),
                     full_name="Synthetic Load Observer",
                 )
                 session.add(observer)
                 session.flush()
+            observer.password_hash = hash_password(demo_password)
             allowed_document = session.scalar(
                 select(Document).where(Document.source_record_id == "SYN-001")
             )
@@ -62,7 +65,7 @@ def run(base_url: str = "http://127.0.0.1:8765", requests: int = 100) -> dict:
                 )
             session.commit()
             permitted_document_ids = {}
-            for username, _password in USERS:
+            for username in USERNAMES:
                 user = session.scalar(
                     select(User).where(User.username == username)
                 )
@@ -76,16 +79,16 @@ def run(base_url: str = "http://127.0.0.1:8765", requests: int = 100) -> dict:
                     )
                 )
         tokens = {}
-        for username, password in USERS:
+        for username in USERNAMES:
             response = client.post(
                 "/api/auth/login",
-                json={"username": username, "password": password},
+                json={"username": username, "password": demo_password},
             )
             response.raise_for_status()
             tokens[username] = response.json()["access_token"]
 
         def request_one(index: int) -> tuple:
-            username = USERS[index % len(USERS)][0]
+            username = USERNAMES[index % len(USERNAMES)]
             headers = {"Authorization": f"Bearer {tokens[username]}"}
             started = time.perf_counter()
             response = client.post(

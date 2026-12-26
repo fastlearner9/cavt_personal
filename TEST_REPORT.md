@@ -18,6 +18,47 @@ Result: **passed 855, failed 0, skipped 1**. Warnings were Starlette/httpx
 and test-only short JWT-key deprecations. Gemini was disabled and the model
 environment was offline.
 
+## Dev-check set via the holdout runner — 20 questions
+
+Command:
+
+```bash
+cd backend && DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+  TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false ANSWER_MODE=extractive \
+  .venv/bin/python -m app.run_eval --holdout eval/cavt_dev_check.jsonl
+```
+
+The reference audit passed (20 questions, 14 record IDs, 4 users; no missing
+references). This is the dev-check set, not holdout v3. The holdout runner was
+used unchanged; no question, expected answer, or scorer was edited.
+
+| Metric | Initial run overall | Final run overall | Arabic final (9) | English final (11) |
+|---|---:|---:|---:|---:|
+| Passed / questions | 11/20 | 19/20 | 8/9 | 11/11 |
+| Recall@5 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| Citation correctness | 8/10 (0.8000) | 10/10 (1.0000) | 5/5 (1.0000) | 5/5 (1.0000) |
+| False answers / refusals | 2 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Leakage | 0 | 0 | 0 | 0 |
+| End-to-end p95 | 1.3830 s | 2.0310 s | 2.1800 s | 1.8060 s |
+
+Initial per-language p95 was Arabic 3.5600 s and English 1.2499 s. Final
+request latency excludes model initialization because PostgreSQL-mode startup
+now loads the local reranker before the service reports ready.
+
+Initial failure diagnoses and outcomes:
+
+| Questions | Diagnosis | General correction and final outcome |
+|---|---|---|
+| DEV-01 | The citation and Arabic answer were grounded, but `must_contain` required the English phrase `budget approval` for an Arabic question whose quote used the Arabic equivalent. | No test/scorer change. Remains the sole failed row; this is an expectation-language mismatch. |
+| DEV-02 | Expected SYN-121 was retrieved, but the reranker cited related meeting minutes SYN-122, whose selected quote did not establish joint sign-off. | Bilingual query aliases and contextual passage windows; now cites the expected agreement. |
+| DEV-03–05, DEV-09–10 | Correct record was retrieved/cited, but an isolated reference-number sentence was selected instead of the adjacent owner sentence. | Rerank adjacent two-sentence passages; all now pass. |
+| DEV-06 | Approved guide SYN-118 was retrieved, but a near-tied superseded SYN-003 passage won. | Prefer current status among near-tied passages; now passes. |
+| DEV-19–20 | The requested records were ACL-restricted and absent from authorized results; related accessible records were answered instead. Forbidden IDs did not appear. | Require an explicit requested record number to match authorized evidence; both now abstain with zero leakage. |
+
+The final run had one failure, DEV-01, solely due to the English required phrase
+in the evaluation row; the Arabic passage itself and citation were valid. No
+question-specific answer rule was added.
+
 ## Frozen tuning set — 70 questions
 
 Command: `make eval` (PostgreSQL 18 + pgvector, offline E5, 125 seeded records,

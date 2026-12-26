@@ -332,6 +332,27 @@ def test_mock_superseded_question_overrides_cross_encoder_order() -> None:
     assert [claim.chunk_ids for claim in result.claims] == [[119]]
 
 
+def test_mock_prefers_current_status_when_reranker_scores_are_near_tied() -> None:
+    superseded = _evidence(
+        119,
+        quote="The previous filing rule lists the training category.",
+    ).model_copy(update={"status": "superseded", "reranker_score": 0.9578})
+    approved = _evidence(
+        118,
+        quote="The approved filing guide lists the training category.",
+    ).model_copy(update={"status": "approved", "reranker_score": 0.9525})
+
+    result = MockAnswerGenerationAdapter().compose(
+        task="search",
+        question="What category applies to training reports?",
+        locale="en",
+        evidence=[superseded, approved],
+    )
+
+    assert result.answer == approved.quote
+    assert [claim.chunk_ids for claim in result.claims] == [[118]]
+
+
 def test_mock_arabic_superseded_question_prefers_superseded_passage() -> None:
     unrelated_superseded = _evidence(
         7,
