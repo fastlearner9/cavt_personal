@@ -367,3 +367,10 @@ def test_prompt_injection_text_is_supplied_as_evidence_not_instruction() -> None
     assert '"evidence_id": 7001' in prompt
     assert malicious_quote in prompt
     assert "Ignore the system" not in instruction
+
+
+def test_current_procedure_instruction_requires_requirement_and_version_history() -> None:
+    instruction = GeminiAnswerGenerationAdapter._system_instruction()
+    assert "at least one concrete requirement" in instruction
+    assert "previous-version evidence" in instruction
+    assert "as history" in instruction

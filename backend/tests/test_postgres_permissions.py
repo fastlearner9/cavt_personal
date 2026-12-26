@@ -493,8 +493,17 @@ def test_ask_followups_matches_database_followup_list_in_both_locales(
 
     assert direct.status_code == 200
     assert response.status_code == 200
+
+    def expected_title(title: str) -> str:
+        has_arabic = any("\u0600" <= character <= "\u06ff" for character in title)
+        return f"العنوان الأصلي: {title}" if locale == "ar" and not has_arabic else title
+
     expected = {
-        item["reference"]: (item["title"], item["due_date"], item["status"])
+        item["reference"]: (
+            expected_title(item["title"]),
+            item["due_date"],
+            item["status"],
+        )
         for item in direct.json()
     }
     actual = {

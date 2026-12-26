@@ -654,6 +654,11 @@ class AnswerOrchestrationService:
         items: list[AskItem] = []
         answer_lines: list[str] = []
         for document, chunk in by_document.values():
+            display_title = document.title
+            if request.locale == "ar" and not any(
+                "\u0600" <= character <= "\u06ff" for character in document.title
+            ):
+                display_title = f"العنوان الأصلي: {document.title}"
             citation_ids: list[str] = []
             if chunk is not None and chunk.original_text.strip():
                 citation_id = f"c{len(citations) + 1}"
@@ -698,9 +703,9 @@ class AnswerOrchestrationService:
                     "open": "مفتوحة",
                     "unknown": "غير محدد",
                 }[state]
-                line = f"{record_id}: {document.title}؛ الاستحقاق {due_label}؛ الحالة {state_label}"
+                line = f"{record_id}: {display_title}؛ الاستحقاق {due_label}؛ الحالة {state_label}"
             else:
-                line = f"{record_id}: {document.title}; due {due_label}; {state}"
+                line = f"{record_id}: {display_title}; due {due_label}; {state}"
             if uncertain:
                 line += "؛ الحالة غير مؤكدة" if request.locale == "ar" else "; status uncertain"
             answer_lines.append(line)
@@ -708,7 +713,7 @@ class AnswerOrchestrationService:
                 AskItem(
                     date=document.date,
                     status=document.status,
-                    text=document.title,
+                    text=display_title,
                     citation_ids=citation_ids,
                     record_id=record_id,
                     due_date=due_date,
