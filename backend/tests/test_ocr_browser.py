@@ -6,10 +6,10 @@ import pytest
 
 
 @pytest.mark.t2
-def test_tesseract_ocr_benchmark_runs_eight_synthetic_pages(tmp_path):
+def test_tesseract_ocr_benchmark_runs_ten_synthetic_pages(tmp_path):
     executable = shutil.which("tesseract")
     if executable is None:
-        pytest.skip("Tesseract and 8-page synthetic OCR corpus are unavailable")
+        pytest.skip("Tesseract and 10-page synthetic OCR corpus are unavailable")
     result = subprocess.run(
         [executable, "--list-langs"],
         capture_output=True,
@@ -23,8 +23,8 @@ def test_tesseract_ocr_benchmark_runs_eight_synthetic_pages(tmp_path):
 
     benchmark = run(tmp_path / "ocr_sample.png")
 
-    assert benchmark["pages"] == 8
-    assert benchmark["quality"]["clean"]["pages"] == 6
+    assert benchmark["pages"] == 10
+    assert benchmark["quality"]["clean"]["pages"] == 5
     assert benchmark["quality"]["low_quality"]["pages"] == 2
     assert benchmark["empty_pages"] == []
     assert benchmark["sample"]["raw_output"]

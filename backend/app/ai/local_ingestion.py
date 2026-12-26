@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 import shutil
 import subprocess
@@ -6,6 +7,7 @@ import tempfile
 from pathlib import Path
 from uuid import uuid4
 
+from app.ai.azure_ocr import AzureDocumentIntelligenceOCR
 from app.ai.ingestion import AIIngestionError
 from app.ai.search_e5 import MultilingualE5QueryEmbeddingAdapter
 from app.schemas import (
@@ -22,10 +24,28 @@ class LocalFixtureIngestionAdapter:
     def __init__(
         self,
         embedding_adapter: MultilingualE5QueryEmbeddingAdapter | None = None,
+        *,
+        ocr_provider: str = "tesseract",
+        azure_endpoint: str | None = None,
+        azure_key: str | None = None,
+        azure_ocr: AzureDocumentIntelligenceOCR | None = None,
     ) -> None:
         self._embedding_adapter = (
             embedding_adapter or MultilingualE5QueryEmbeddingAdapter()
         )
+        self._ocr_provider = ocr_provider.casefold()
+        if self._ocr_provider not in {"tesseract", "azure"}:
+            raise AIIngestionError("OCR_PROVIDER must be tesseract or azure.")
+        self._azure_ocr = azure_ocr
+        if self._ocr_provider == "azure" and self._azure_ocr is None:
+            if not azure_endpoint or not azure_key:
+                raise AIIngestionError(
+                    "Azure OCR provider requires endpoint and key configuration."
+                )
+            self._azure_ocr = AzureDocumentIntelligenceOCR(
+                azure_endpoint,
+                azure_key,
+            )
 
     def ingest(
         self,
@@ -95,6 +115,10 @@ class LocalFixtureIngestionAdapter:
                 "One or more pages used OCR and have lower confidence; verify "
                 "their text against the original scan."
             ]
+            if any(page.weak_ocr and not page.original_text.strip() for page in pages):
+                warnings.append(
+                    "One or more scanned pages returned no OCR text and were not indexed."
+                )
         else:
             status = "success"
             warnings = []
@@ -105,18 +129,14 @@ class LocalFixtureIngestionAdapter:
             warnings=warnings,
         )
 
-    @staticmethod
-    def _extract_pages(path: Path) -> list[DocumentPageIngestion]:
+    def _extract_pages(self, path: Path) -> list[DocumentPageIngestion]:
         suffix = path.suffix.lower()
         if suffix == ".pdf":
             try:
                 from pypdf import PdfReader
             except ImportError as exc:
                 raise AIIngestionError("pypdf is not installed.") from exc
-            return LocalFixtureIngestionAdapter._extract_pdf_pages(
-                path,
-                PdfReader,
-            )
+            return self._extract_pdf_pages(path, PdfReader)
         if suffix == ".docx":
             try:
                 from docx import Document
@@ -137,8 +157,7 @@ class LocalFixtureIngestionAdapter:
             ]
         raise AIIngestionError("Unsupported fixture file type.")
 
-    @staticmethod
-    def _extract_pdf_pages(path: Path, reader_type: type) -> list[DocumentPageIngestion]:
+    def _extract_pdf_pages(self, path: Path, reader_type: type) -> list[DocumentPageIngestion]:
         reader = reader_type(str(path))
         pages = []
         scanned_pages = []
@@ -165,6 +184,28 @@ class LocalFixtureIngestionAdapter:
                 )
 
         if not scanned_pages:
+            return pages
+        if self._ocr_provider == "azure":
+            try:
+                from pypdf import PdfWriter
+            except ImportError as exc:
+                raise AIIngestionError("pypdf is not installed.") from exc
+            original_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+            for page_number in scanned_pages:
+                one_page = io.BytesIO()
+                writer = PdfWriter()
+                writer.add_page(reader.pages[page_number - 1])
+                writer.write(one_page)
+                recognized, confidence = self._azure_ocr.read_pdf_page(
+                    original_hash,
+                    page_number,
+                    one_page.getvalue(),
+                )
+                page = pages[page_number - 1]
+                page.original_text = recognized
+                page.weak_ocr = confidence < 0.8 or not recognized
+                page.ocr_confidence = confidence
+                page.ocr_provider = "azure-document-intelligence"
             return pages
         renderer = shutil.which("pdftoppm")
         tesseract = shutil.which("tesseract")
@@ -250,6 +291,7 @@ class LocalFixtureIngestionAdapter:
                 page = pages[page_number - 1]
                 page.original_text = " ".join(words)
                 page.weak_ocr = True
+                page.ocr_provider = "tesseract"
                 page.ocr_confidence = (
                     min(0.79, sum(confidences) / len(confidences))
                     if confidences

@@ -63,7 +63,15 @@ def get_document_ingestion_service() -> DocumentIngestionService:
             detail="Document ingestion is temporarily unavailable.",
         ) from None
     adapter = (
-        LocalFixtureIngestionAdapter()
+        LocalFixtureIngestionAdapter(
+            ocr_provider=settings.ocr_provider,
+            azure_endpoint=settings.azure_document_intelligence_endpoint,
+            azure_key=(
+                settings.azure_document_intelligence_key.get_secret_value()
+                if settings.azure_document_intelligence_key is not None
+                else None
+            ),
+        )
         if settings.ingestion_mode.casefold() == "local"
         else MockAIIngestionAdapter()
     )
@@ -84,7 +92,15 @@ def get_local_upload_ingestion_service() -> DocumentIngestionService:
             detail="Document ingestion is temporarily unavailable.",
         ) from None
     return DocumentIngestionService(
-        adapter=LocalFixtureIngestionAdapter(),
+        adapter=LocalFixtureIngestionAdapter(
+            ocr_provider=settings.ocr_provider,
+            azure_endpoint=settings.azure_document_intelligence_endpoint,
+            azure_key=(
+                settings.azure_document_intelligence_key.get_secret_value()
+                if settings.azure_document_intelligence_key is not None
+                else None
+            ),
+        ),
         persistence_service=persistence_service,
     )
 

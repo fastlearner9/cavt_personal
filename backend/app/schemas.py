@@ -42,6 +42,7 @@ class DocumentPageIngestion(BaseModel):
     original_text: str
     weak_ocr: bool
     ocr_confidence: FiniteFloat | None = Field(default=None, ge=0, le=1)
+    ocr_provider: str | None = Field(default=None, max_length=40)
 
 
 class DocumentChunkIngestion(BaseModel):

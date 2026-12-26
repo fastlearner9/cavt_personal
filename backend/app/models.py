@@ -243,6 +243,7 @@ class DocumentPage(Base):
         Float,
         nullable=True,
     )
+    ocr_provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
     document: Mapped[Document] = relationship(back_populates="pages")
 

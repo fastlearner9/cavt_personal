@@ -285,6 +285,7 @@ class DocumentIngestionPersistenceService:
                 original_text=page.original_text,
                 weak_ocr=page.weak_ocr,
                 ocr_confidence=page.ocr_confidence,
+                ocr_provider=page.ocr_provider,
             )
             for page in result.pages
         )

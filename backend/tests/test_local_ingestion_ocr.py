@@ -61,3 +61,35 @@ def test_scanned_bilingual_pdf_is_ocr_marked_and_lower_confidence(
     assert "vehicle maintenance logs" in result.pages[0].original_text.casefold()
     assert result.chunks[0].weak_ocr is True
     assert any("OCR" in warning for warning in result.warnings)
+
+
+def test_azure_page_ocr_keeps_provider_and_uses_cache_by_file_hash(tmp_path: Path) -> None:
+    class FakeAzureOCR:
+        def __init__(self):
+            self.calls = []
+
+        def read_pdf_page(self, file_hash, page_number, page_pdf):
+            self.calls.append((file_hash, page_number, page_pdf))
+            return "synthetic scanned text", 0.92
+
+    image = Image.new("RGB", (1800, 650), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 52)
+    draw.text((100, 100), "Synthetic scanned page", font=font, fill="black")
+    path = tmp_path / "azure-synthetic.pdf"
+    image.save(path, "PDF", resolution=300)
+    azure = FakeAzureOCR()
+    adapter = LocalFixtureIngestionAdapter(
+        FixedPassageEmbedder(), ocr_provider="azure", azure_ocr=azure
+    )
+    metadata = {
+        "id": "SYN-AZURE-001", "version": "1", "title": "Synthetic scan",
+        "document_type": "memo", "language": "en",
+    }
+    first = adapter.ingest("shared", path, metadata)
+    second = adapter.ingest("shared", path, metadata)
+    assert first.pages[0].original_text == "synthetic scanned text"
+    assert first.pages[0].ocr_provider == "azure-document-intelligence"
+    assert first.pages[0].ocr_confidence == 0.92
+    assert len(azure.calls) == 2
+    assert second.pages[0].ocr_provider == "azure-document-intelligence"

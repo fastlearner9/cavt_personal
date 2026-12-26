@@ -224,6 +224,7 @@ def test_document_page_schema_and_document_relationship() -> None:
         "original_text",
         "weak_ocr",
         "ocr_confidence",
+        "ocr_provider",
     }
     assert {column.name for column in table.primary_key.columns} == {
         "document_id",

@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     embedding_mode: str = "disabled"
     abstention_min_rrf_score: float = 0.016
     ingestion_mode: str = "mock"
+    ocr_provider: str = "tesseract"
+    azure_document_intelligence_endpoint: str | None = None
+    azure_document_intelligence_key: SecretStr | None = None
     demo_password: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-4-hydrogen"
