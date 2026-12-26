@@ -13,6 +13,7 @@ from app.models import (
     Document,
     DocumentACL,
     DocumentPage,
+    DocumentRoleACL,
 )
 from app.schemas import DocumentIngestionRequest, IngestionResult
 from app.services.audit import record_audit_event
@@ -127,6 +128,49 @@ class DocumentIngestionPersistenceService:
                             permission="read",
                         )
                     )
+
+                if created and superseded_document is not None:
+                    inherited_user_acls = session.scalars(
+                        select(DocumentACL).where(
+                            DocumentACL.document_id == superseded_document.id
+                        )
+                    ).all()
+                    for inherited_acl in inherited_user_acls:
+                        exists = session.scalar(
+                            select(DocumentACL.id).where(
+                                DocumentACL.document_id == document.id,
+                                DocumentACL.user_id == inherited_acl.user_id,
+                            )
+                        )
+                        if exists is None:
+                            session.add(
+                                DocumentACL(
+                                    document_id=document.id,
+                                    user_id=inherited_acl.user_id,
+                                    permission=inherited_acl.permission,
+                                )
+                            )
+
+                    inherited_role_acls = session.scalars(
+                        select(DocumentRoleACL).where(
+                            DocumentRoleACL.document_id == superseded_document.id
+                        )
+                    ).all()
+                    for inherited_acl in inherited_role_acls:
+                        exists = session.scalar(
+                            select(DocumentRoleACL.id).where(
+                                DocumentRoleACL.document_id == document.id,
+                                DocumentRoleACL.role_id == inherited_acl.role_id,
+                            )
+                        )
+                        if exists is None:
+                            session.add(
+                                DocumentRoleACL(
+                                    document_id=document.id,
+                                    role_id=inherited_acl.role_id,
+                                    permission=inherited_acl.permission,
+                                )
+                            )
 
                 if not created:
                     session.execute(

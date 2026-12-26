@@ -282,6 +282,46 @@ def seed() -> dict:
                 )
             current_document.supersedes_document_id = superseded_document.id
 
+            current_user_acls = session.scalars(
+                select(DocumentACL).where(
+                    DocumentACL.document_id == current_document.id
+                )
+            ).all()
+            current_user_ids = {acl.user_id for acl in current_user_acls}
+            for inherited_acl in session.scalars(
+                select(DocumentACL).where(
+                    DocumentACL.document_id == superseded_document.id
+                )
+            ):
+                if inherited_acl.user_id not in current_user_ids:
+                    session.add(
+                        DocumentACL(
+                            document_id=current_document.id,
+                            user_id=inherited_acl.user_id,
+                            permission=inherited_acl.permission,
+                        )
+                    )
+
+            current_role_acls = session.scalars(
+                select(DocumentRoleACL).where(
+                    DocumentRoleACL.document_id == current_document.id
+                )
+            ).all()
+            current_role_ids = {acl.role_id for acl in current_role_acls}
+            for inherited_acl in session.scalars(
+                select(DocumentRoleACL).where(
+                    DocumentRoleACL.document_id == superseded_document.id
+                )
+            ):
+                if inherited_acl.role_id not in current_role_ids:
+                    session.add(
+                        DocumentRoleACL(
+                            document_id=current_document.id,
+                            role_id=inherited_acl.role_id,
+                            permission=inherited_acl.permission,
+                        )
+                    )
+
         observer_document = session.scalar(
             select(Document).where(Document.source_record_id == "SYN-001")
         )

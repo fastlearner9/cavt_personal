@@ -11,7 +11,10 @@ from app.models import (
     Document,
     DocumentACL,
     DocumentPage,
+    DocumentRoleACL,
+    Role,
     User,
+    user_roles,
 )
 from app.schemas import (
     DocumentChunkIngestion,
@@ -41,8 +44,11 @@ def ingestion_session_factory(
 
     for table in (
         User.__table__,
+        Role.__table__,
+        user_roles,
         Document.__table__,
         DocumentACL.__table__,
+        DocumentRoleACL.__table__,
         DocumentPage.__table__,
         Chunk.__table__,
         AuditEvent.__table__,
@@ -395,6 +401,76 @@ def test_new_version_inherits_logical_id_and_records_supersedes(
     assert reply is not None
     assert reply.logical_document_id == original.logical_document_id
     assert reply.supersedes_document_id == original_id
+
+
+def test_new_version_inherits_explicit_user_and_role_permissions(
+    ingestion_session_factory: sessionmaker[Session],
+) -> None:
+    owner_id = create_owner(ingestion_session_factory)
+    with ingestion_session_factory.begin() as session:
+        reviewer = User(username="inherited-reviewer", password_hash="test-hash")
+        role = Role(name="inherited-review-role")
+        session.add_all([reviewer, role])
+        session.flush()
+        reviewer_id = reviewer.id
+        role_id = role.id
+
+    service = make_persistence_service(ingestion_session_factory)
+    original_id = service.persist(
+        make_request(record_id="PARENT"),
+        make_result(),
+        owner_id=owner_id,
+    )
+    with ingestion_session_factory.begin() as session:
+        session.add(
+            DocumentACL(
+                document_id=original_id,
+                user_id=reviewer_id,
+                permission="write",
+            )
+        )
+        session.add(
+            DocumentRoleACL(
+                document_id=original_id,
+                role_id=role_id,
+                permission="read",
+            )
+        )
+
+    child_id = service.persist(
+        make_request(record_id="CHILD", version="2", supersedes="PARENT"),
+        make_result(text="Second version."),
+        owner_id=owner_id,
+    )
+
+    with ingestion_session_factory() as session:
+        inherited_user = session.scalar(
+            select(DocumentACL).where(
+                DocumentACL.document_id == child_id,
+                DocumentACL.user_id == reviewer_id,
+            )
+        )
+        inherited_role = session.scalar(
+            select(DocumentRoleACL).where(
+                DocumentRoleACL.document_id == child_id,
+                DocumentRoleACL.role_id == role_id,
+            )
+        )
+        child_users = set(
+            session.scalars(
+                select(DocumentACL.user_id).where(
+                    DocumentACL.document_id == child_id
+                )
+            )
+        )
+
+    assert inherited_user is not None
+    assert inherited_user.permission == "write"
+    assert inherited_role is not None
+    assert inherited_role.permission == "read"
+    assert owner_id in child_users
+    assert reviewer_id in child_users
+    assert len(child_users) == 2
 
 
 def test_audit_failure_rolls_back_replacement(
