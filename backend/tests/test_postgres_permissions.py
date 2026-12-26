@@ -469,6 +469,43 @@ def test_followup_list_includes_authorized_evidence_and_uncertain_status(
     assert "رد مرتبط أو تأكيد للإغلاق" in followup["evidence"]["quote"]
 
 
+@pytest.mark.parametrize("locale", ["en", "ar"])
+def test_ask_followups_matches_database_followup_list_in_both_locales(
+    permission_context: PermissionContext,
+    locale: str,
+) -> None:
+    context = permission_context
+    headers = _headers(context.user_ids["cavt-staff"])
+    direct = context.client.get("/api/followups", headers=headers)
+    response = context.client.post(
+        "/api/ask",
+        headers=headers,
+        json={
+            "task": "followups",
+            "question": (
+                "Which correspondence items need follow-up?"
+                if locale == "en"
+                else "ما المراسلات التي تحتاج إلى متابعة؟"
+            ),
+            "locale": locale,
+        },
+    )
+
+    assert direct.status_code == 200
+    assert response.status_code == 200
+    expected = {
+        item["reference"]: (item["title"], item["due_date"], item["status"])
+        for item in direct.json()
+    }
+    actual = {
+        item["record_id"]: (item["text"], item["due_date"], item["status"])
+        for item in response.json()["items"]
+    }
+    assert actual == expected
+    assert response.json()["answer_adapter"] == "database"
+    assert all(item["citation_ids"] for item in response.json()["items"])
+
+
 def _headers(user_id: int) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(user_id)}"}
 

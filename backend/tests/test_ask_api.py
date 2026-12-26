@@ -337,6 +337,10 @@ def test_ask_returns_answer_with_backend_verified_citations(
                 "status": None,
                 "text": "Version 2 is approved.",
                 "citation_ids": ["c1"],
+                    "record_id": None,
+                    "due_date": None,
+                    "followup_state": None,
+                    "uncertain": False,
             }
         ],
         "preview": None,
@@ -448,7 +452,7 @@ def test_ask_requires_authentication(
 
 
 @pytest.mark.parametrize("locale", ["ar", "en"])
-@pytest.mark.parametrize("task", ["search", "agreements", "followups"])
+@pytest.mark.parametrize("task", ["search", "agreements"])
 def test_ask_passes_arabic_and_english_locales_to_adapter(
     ask_api: tuple[
         TestClient,

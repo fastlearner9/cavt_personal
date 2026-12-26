@@ -238,6 +238,10 @@ class AskItem(BaseModel):
     status: str | None
     text: str
     citation_ids: list[str]
+    record_id: str | None = None
+    due_date: Date | None = None
+    followup_state: str | None = None
+    uncertain: bool = False
 
 
 class AskClarificationOption(BaseModel):

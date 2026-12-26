@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from datetime import date, timedelta
 from dataclasses import dataclass
 from time import perf_counter
 from collections.abc import Callable
@@ -122,6 +123,8 @@ class AnswerOrchestrationService:
 
     def ask(self, request: AskRequest, *, user_id: int) -> AskResponse:
         started_at = perf_counter()
+        if request.task == "followups":
+            return self._ask_followups(request, user_id=user_id, started_at=started_at)
         if request.task == "filing":
             answer = (
                 "خدمة الإيداع غير متاحة بعد."
@@ -438,6 +441,110 @@ class AnswerOrchestrationService:
             answer_model=result.answer_model,
             fallback_reason=result.fallback_reason,
             clarification_options=clarification_options,
+        )
+
+    def _ask_followups(
+        self,
+        request: AskRequest,
+        *,
+        user_id: int,
+        started_at: float,
+    ) -> AskResponse:
+        rows = self._session.execute(
+            select(Document, Chunk)
+            .outerjoin(Chunk, Chunk.document_id == Document.id)
+            .where(
+                Document.reply_required.is_(True),
+                Document.replied_by_id.is_(None),
+                or_(
+                    Document.ingestion_status == "success",
+                    Document.ingestion_status.is_(None),
+                ),
+                document_access_condition(user_id, "read"),
+            )
+            .order_by(Document.due_date, Document.id, Chunk.page_number, Chunk.chunk_index)
+        ).all()
+        by_document: dict[int, tuple[Document, Chunk | None]] = {}
+        for document, chunk in rows:
+            by_document.setdefault(document.id, (document, chunk))
+
+        today = date.today()
+        citations: list[AskCitation] = []
+        items: list[AskItem] = []
+        answer_lines: list[str] = []
+        for document, chunk in by_document.values():
+            citation_ids: list[str] = []
+            if chunk is not None and chunk.original_text.strip():
+                citation_id = f"c{len(citations) + 1}"
+                citations.append(
+                    AskCitation(
+                        id=citation_id,
+                        document_id=document.source_record_id or document.id,
+                        reference=document.reference,
+                        page=chunk.page_number,
+                        title=document.title,
+                        source=document.source if document.source in {"diwan", "shared"} else None,
+                        status=document.status,
+                        date=document.date,
+                        language=document.language,
+                        version=document.version,
+                        quote=chunk.original_text,
+                        previous_versions=[],
+                    )
+                )
+                citation_ids.append(citation_id)
+            due_date = document.due_date
+            if due_date is None:
+                state = "unknown"
+            elif due_date < today:
+                state = "overdue"
+            elif due_date <= today + timedelta(days=7):
+                state = "due_soon"
+            else:
+                state = "open"
+            status_key = (document.status or "").casefold()
+            uncertain = (
+                not status_key
+                or status_key in {"unknown", "pending"}
+                or status_key in {"closed", "resolved"}
+            )
+            record_id = document.source_record_id or document.reference or str(document.id)
+            due_label = due_date.isoformat() if due_date else ("غير محدد" if request.locale == "ar" else "not set")
+            if request.locale == "ar":
+                line = f"{record_id}: {document.title}؛ الاستحقاق {due_label}؛ الحالة {state}"
+            else:
+                line = f"{record_id}: {document.title}; due {due_label}; {state}"
+            if uncertain:
+                line += "؛ الحالة غير مؤكدة" if request.locale == "ar" else "; status uncertain"
+            answer_lines.append(line)
+            items.append(
+                AskItem(
+                    date=document.date,
+                    status=document.status,
+                    text=document.title,
+                    citation_ids=citation_ids,
+                    record_id=record_id,
+                    due_date=due_date,
+                    followup_state=state,
+                    uncertain=uncertain,
+                )
+            )
+        if not answer_lines:
+            answer = "لا توجد مراسلات مفتوحة للمتابعة." if request.locale == "ar" else "There are no open correspondence items to follow up."
+        else:
+            answer = "\n".join(answer_lines)
+        return AskResponse(
+            state="answered" if items else "insufficient",
+            answer=answer,
+            elapsed_ms=self._elapsed_ms(started_at),
+            citations=citations,
+            warnings=[],
+            items=items,
+            preview=None,
+            answer_adapter="database",
+            answer_model=None,
+            fallback_reason=None,
+            clarification_options=[],
         )
 
     @staticmethod
