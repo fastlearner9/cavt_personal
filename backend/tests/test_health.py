@@ -18,11 +18,13 @@ def test_demo_frontend_is_served_from_root() -> None:
 
     assert response.status_code == 200
     assert "CAVT" in response.text
-    assert "/app.js" in response.text
+    assert "/assets/js/auth.js" in response.text
+    assert "/assets/css/login.css" in response.text
 
 
 def test_demo_frontend_assets_are_served() -> None:
-    response = client.get("/app.js")
+    response = client.get("/assets/js/auth.js")
 
     assert response.status_code == 200
-    assert "api/ask" in response.text
+    assert "auth/login" in response.text
+    assert "dashboard.html" in response.text

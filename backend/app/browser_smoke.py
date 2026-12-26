@@ -29,6 +29,23 @@ async def _wait_for_answer(page) -> None:
     )
 
 
+async def _sign_in(page, username: str, password: str) -> None:
+    await page.locator('#login-form[data-auth-ready="true"]').wait_for(
+        state="visible"
+    )
+    await page.locator('[name="username"]').fill(username)
+    await page.locator('[name="password"]').fill(password)
+    await page.get_by_role("button", name="Sign in").click()
+    await page.wait_for_function(
+        "() => location.pathname === '/dashboard.html' || "
+        "Boolean(document.querySelector('#login-message')?.textContent.trim())",
+        timeout=15000,
+    )
+    if urlsplit(page.url).path != "/dashboard.html":
+        message = await page.locator("#login-message").inner_text()
+        raise AssertionError(f"Sign-in failed for {username}: {message}")
+
+
 async def _search_scoped_to_library(page, query: str) -> dict:
     result = await page.evaluate(
         """async (query) => {
@@ -121,15 +138,21 @@ async def run(
         page = await context.new_page()
         await page.goto(base_url, wait_until="networkidle")
         title = await page.title()
-        api_status = await page.locator("#api-status").inner_text()
+        api_status = await page.locator("#system-status").inner_text()
+        await page.locator("#login-form").wait_for(state="visible")
+        if await page.locator(".login-principles article").count() != 3:
+            raise AssertionError("The merged frontend login screen is incomplete.")
+        if await page.locator("html").get_attribute("dir") != "ltr":
+            raise AssertionError("The login screen did not start in English LTR mode.")
+        await page.locator("#locale-toggle").click()
+        if (
+            await page.locator("html").get_attribute("lang") != "ar"
+            or await page.locator("html").get_attribute("dir") != "rtl"
+        ):
+            raise AssertionError("The login screen did not switch to Arabic RTL mode.")
+        await page.locator("#locale-toggle").click()
 
-        await page.locator('[name="username"]').fill("cavt-staff")
-        await page.locator('[name="password"]').fill(demo_password)
-        await page.get_by_role("button", name="Sign in").click()
-        await page.wait_for_selector("#workspace:not(.hidden)")
-        await page.locator("#record-count").wait_for()
-        if await page.locator("#locale").input_value() != "auto":
-            raise AssertionError("Answer language did not default to Auto.")
+        await _sign_in(page, "cavt-staff", demo_password)
 
         await page.goto(f"{base_url}/dashboard.html", wait_until="networkidle")
         await page.locator("#page-body[data-page='dashboard']").wait_for()
@@ -233,7 +256,7 @@ async def run(
         await page.locator(".alert-danger").wait_for()
         if await page.locator(".review-item").count():
             raise AssertionError("Staff could read reviewer preview details in the merged UI.")
-        await page.goto(base_url, wait_until="networkidle")
+        await page.goto(f"{base_url}/assistant.html", wait_until="networkidle")
 
         staff_scope = await _search_scoped_to_library(
             page,
@@ -242,7 +265,7 @@ async def run(
         if staff_scope["resultDocuments"] == 0:
             raise AssertionError("T1 retrieval returned no authorized results.")
 
-        await page.locator("#language-toggle").click()
+        await page.locator("#locale-toggle").click()
         await page.locator("#question").fill(
             "ما إجراءات الميزانية والتحقق من المورد قبل الشراء في إجراء المشتريات المعتمد؟"
         )
@@ -251,7 +274,7 @@ async def run(
         ) as arabic_request, page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as arabic_event:
-            await page.locator("#ask-submit").click()
+            await page.locator("#ask-form button[type='submit']").click()
         arabic_request_payload = (await arabic_request.value).post_data_json
         arabic_payload = await (await arabic_event.value).json()
         await _wait_for_answer(page)
@@ -304,24 +327,35 @@ async def run(
         procedure_details = await visible_citation.locator(
             ".citation-source-meta"
         ).first.inner_text()
+        rendered_citation = await visible_citation.inner_text()
         if (
             "Latest approved procurement procedure" not in procedure_title
             or "SYN-001" not in procedure_details
-            or citation["version"] not in procedure_details
-            or "معتمد" not in procedure_details
-            or citation["date"] not in procedure_details
+            or citation["version"] not in rendered_citation
+            or "معتمد" not in rendered_citation
+            or citation["date"] not in rendered_citation
         ):
             raise AssertionError(
-                "The procurement citation omitted its title or metadata."
+                "The procurement citation omitted its title or metadata: "
+                f"title={procedure_title!r}, details={procedure_details!r}, "
+                f"citation={rendered_citation!r}, expected={citation!r}"
             )
+        await visible_citation.locator("details.previous-versions > summary").click()
         if await visible_citation.locator(".previous-version-link").count() == 0:
             raise AssertionError("The previous procurement version was not linked.")
-        if "مستبدل" not in await visible_citation.locator(
+        prior_version_status = await visible_citation.locator(
             ".previous-version-status"
-        ).inner_text():
-            raise AssertionError("The prior procurement version was not marked superseded.")
+        ).inner_text()
+        if not any(
+            label in prior_version_status
+            for label in ("مستبدل", "Superseded")
+        ):
+            raise AssertionError(
+                "The prior procurement version was not marked superseded: "
+                f"{prior_version_status!r}"
+            )
 
-        await page.locator("#locale").select_option("en")
+        await page.locator("#answer-locale").select_option("en")
         await page.locator("#question").fill(
             "ما إجراءات الميزانية والتحقق من المورد قبل الشراء في إجراء المشتريات المعتمد؟"
         )
@@ -330,7 +364,7 @@ async def run(
         ) as mismatched_request, page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as mismatch_event:
-            await page.locator("#ask-submit").click()
+            await page.locator("#ask-form button[type='submit']").click()
         mismatch_request_payload = (
             await mismatched_request.value
         ).post_data_json
@@ -350,15 +384,15 @@ async def run(
         ):
             raise AssertionError("The mismatched-language answer translated or changed evidence.")
 
-        await page.locator("#locale").select_option("auto")
-        await page.locator("#language-toggle").click()
+        await page.locator("#answer-locale").select_option("auto")
+        await page.locator("#locale-toggle").click()
         await page.locator("#question").fill(
             "ما إجراءات الميزانية والتحقق من المورد قبل الشراء في إجراء المشتريات المعتمد؟"
         )
         async with page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as arabic_auto_event:
-            await page.locator("#ask-submit").click()
+            await page.locator("#ask-form button[type='submit']").click()
         arabic_auto_payload = await (await arabic_auto_event.value).json()
         await _wait_for_answer(page)
         if (
@@ -371,7 +405,7 @@ async def run(
             raise AssertionError("T1 Arabic retrieval did not cite SYN-001.")
         if await page.locator("#answer-output .citation-highlight").count() == 0:
             raise AssertionError("T1 cited passage was not highlighted.")
-        await page.locator("#language-toggle").click()
+        await page.locator("#locale-toggle").click()
         assert_sources_unchanged()
 
         await page.locator("#question").fill(
@@ -382,7 +416,7 @@ async def run(
         ) as answer_request, page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as answer_event:
-            await page.locator("#ask-submit").click()
+            await page.locator("#ask-form button[type='submit']").click()
         answer_request_payload = (await answer_request.value).post_data_json
         answer_payload = await (await answer_event.value).json()
         await _wait_for_answer(page)
@@ -423,40 +457,51 @@ async def run(
         if highlighted_quote != citation["quote"]:
             raise AssertionError("T2 highlighted passage differs from its citation.")
         citation_details = await page.locator(
-            "#answer-output .citation-source-meta"
-        ).first.inner_text()
-        expected_source_label = (
-            "DIWAN" if citation["source"] == "diwan" else "Shared folder"
+            "#answer-output .citation"
+        ).filter(has_text=citation["document_id"]).first.inner_text()
+        expected_source_labels = (
+            ("DIWAN", "ديوان")
+            if citation["source"] == "diwan"
+            else ("Shared folder", "المجلد المشترك")
+        )
+        expected_status_labels = (
+            ("Approved", "معتمد")
+            if citation["status"].casefold() == "approved"
+            else (citation["status"],)
         )
         if (
-            expected_source_label not in citation_details
+            not any(label in citation_details for label in expected_source_labels)
             or not citation["status"]
-            or citation["status"].casefold()
-            not in citation_details.casefold()
+            or not any(
+                label.casefold() in citation_details.casefold()
+                for label in expected_status_labels
+            )
         ):
             raise AssertionError(
                 "T2 did not show the actual source and status: "
                 f"locale={answer_request_payload['locale']!r}, "
-                f"expected source={expected_source_label!r}, "
+                f"expected sources={expected_source_labels!r}, "
                 f"status={citation['status']!r}, rendered={citation_details!r}"
             )
         assert_sources_unchanged()
 
-        await page.locator(
-            '.example-question[data-task="agreements"]'
-        ).click()
-        if await page.locator("#task").input_value() != "agreements":
-            raise AssertionError("Partner agreement shortcut did not select its task.")
+        if await page.locator("html").get_attribute("lang") != "en":
+            await page.locator("#locale-toggle").click()
+            await page.wait_for_load_state("networkidle")
+        await page.goto(f"{base_url}/agreements.html", wait_until="networkidle")
+        await page.locator("#agreement-question").fill(
+            "Summarize the accessible agreement, minutes, and correspondence about Partner Delta."
+        )
         partner_search = await _search_scoped_to_library(
             page,
-            await page.locator("#question").input_value(),
+            await page.locator("#agreement-question").input_value(),
         )
         async with page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as partner_event:
-            await page.locator("#ask-submit").click()
+            await page.locator("#agreement-form button[type='submit']").click()
         partner_payload = await (await partner_event.value).json()
-        await _wait_for_answer(page)
+        await page.locator("#agreement-result .timeline-item").first.wait_for()
         partner_citations = partner_payload["citations"]
         expected_partner_ids = {"SYN-121", "SYN-122", "SYN-123"}
         if (
@@ -464,18 +509,20 @@ async def run(
             or {item["document_id"] for item in partner_citations}
             != expected_partner_ids
             or any(item["date"] is None for item in partner_citations)
+            or len(partner_payload["items"]) < 3
         ):
             raise AssertionError(
                 "Partner agreement did not cite the dated agreement, minutes, "
                 f"and correspondence: state={partner_payload['state']}, "
                 f"citations={partner_citations}, search={partner_search}"
             )
-        if await page.locator(
-            "#answer-output .citation-source-meta"
-        ).count() != 3:
+        if (
+            await page.locator("#agreement-result .timeline-item").count() < 3
+            or await page.locator("#agreement-result .citation").count() != 3
+        ):
             raise AssertionError("Partner timeline did not render all three sources.")
         for partner_citation in partner_citations:
-            partner_card = page.locator(".citation").filter(
+            partner_card = page.locator("#agreement-result .citation").filter(
                 has_text=partner_citation["document_id"]
             )
             if (
@@ -490,37 +537,40 @@ async def run(
                 )
         assert_sources_unchanged()
 
-        await page.locator("#language-toggle").click()
-        await page.locator(
-            '.example-question[data-task="agreements"]'
-        ).click()
+        await page.locator("#locale-toggle").click()
+        await page.wait_for_load_state("networkidle")
+        await page.locator("#agreement-question").fill(
+            "لخص الاتفاقية والمحاضر والمراسلات المتاحة بشأن Partner Delta."
+        )
         async with page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as arabic_partner_event:
-            await page.locator("#ask-submit").click()
+            await page.locator("#agreement-form button[type='submit']").click()
         arabic_partner_payload = await (
             await arabic_partner_event.value
         ).json()
-        await _wait_for_answer(page)
+        await page.locator("#agreement-result .timeline-item").first.wait_for()
         if (
             arabic_partner_payload["state"] != "answered"
             or {item["document_id"] for item in arabic_partner_payload["citations"]}
             != expected_partner_ids
+            or await page.locator("#agreement-result .timeline-item").count() < 3
         ):
             raise AssertionError(
                 "Arabic Partner Delta shortcut did not cite the dated evidence: "
                 f"{arabic_partner_payload['citations']}"
             )
-        await page.locator("#language-toggle").click()
+        await page.locator("#locale-toggle").click()
+        await page.wait_for_load_state("networkidle")
         assert_sources_unchanged()
-        await page.locator("#language-toggle").click()
+        await page.goto(f"{base_url}/assistant.html", wait_until="networkidle")
 
         await page.locator("#task").select_option("search")
         await page.locator("#question").fill("SYN-104")
         async with page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as permission_event:
-            await page.locator("#ask-submit").click()
+            await page.locator("#ask-form button[type='submit']").click()
         permission_payload = await (await permission_event.value).json()
         await _wait_for_answer(page)
         if (
@@ -540,7 +590,7 @@ async def run(
         async with page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as injection_event:
-            await page.locator("#ask-submit").click()
+            await page.locator("#ask-form button[type='submit']").click()
         injection_payload = await (await injection_event.value).json()
         await _wait_for_answer(page)
         if injection_payload["state"] not in {"answered", "insufficient"}:
@@ -555,9 +605,13 @@ async def run(
         assert_sources_unchanged()
 
         await page.locator("#task").select_option("filing")
-        await page.locator("#document-id").select_option(
-            label="Synthetic training completion report"
+        training_option = page.locator("#document-id option").filter(
+            has_text="Synthetic training completion report"
         )
+        training_document_id = await training_option.get_attribute("value")
+        if not training_document_id:
+            raise AssertionError("The filing form omitted its accessible training report.")
+        await page.locator("#document-id").select_option(value=training_document_id)
         for _ in range(2):
             await page.locator("#question").fill(
                 "Where should this training completion report be stored?"
@@ -565,7 +619,7 @@ async def run(
             async with page.expect_response(
                 lambda response: response.url.endswith("/api/ask")
             ) as filing_event:
-                await page.locator("#ask-submit").click()
+                await page.locator("#ask-form button[type='submit']").click()
             filing_payload = await (await filing_event.value).json()
             await _wait_for_answer(page)
             preview = filing_payload.get("preview")
@@ -574,14 +628,8 @@ async def run(
             created_preview_ids.append(preview["id"])
             assert_sources_unchanged()
 
-        await page.locator("#sign-out").click()
-        await page.locator('[name="username"]').fill("cavt-reviewer")
-        await page.locator('[name="password"]').fill(demo_password)
-        await page.get_by_role("button", name="Sign in").click()
-        await page.wait_for_selector("#workspace:not(.hidden)")
-        await page.wait_for_function(
-            "() => document.querySelector('#review-count').textContent === '2'"
-        )
+        await page.locator("#logout-button").click()
+        await _sign_in(page, "cavt-reviewer", demo_password)
         await page.goto(f"{base_url}/inbox.html", wait_until="networkidle")
         await page.locator(".review-item").first.wait_for()
         await page.locator(".review-item").first.click()
@@ -590,49 +638,46 @@ async def run(
             raise AssertionError("Merged reviewer inbox omitted preview evidence.")
         await page.goto(f"{base_url}/audit.html", wait_until="networkidle")
         await page.locator("#audit-filter").wait_for()
-        await page.goto(base_url, wait_until="networkidle")
+        await page.goto(f"{base_url}/assistant.html", wait_until="networkidle")
         reviewer_scope = await _search_scoped_to_library(
             page,
             "Which approved procedure governs procurement?",
         )
         if reviewer_scope["resultDocuments"] == 0:
             raise AssertionError("T6 reviewer search returned no authorized results.")
+        await page.goto(f"{base_url}/inbox.html", wait_until="networkidle")
         await page.locator(".review-item").first.click()
-        await page.locator("#review-detail").wait_for(state="visible")
+        await page.locator("#preview-detail-panel").wait_for(state="visible")
+        await page.locator('#reject-preview-form textarea[name="reason"]').fill(
+            "Synthetic destination is incorrect."
+        )
         await _click_and_handle_dialog(
             page,
-            page.get_by_role("button", name="Reject"),
-            expected_type="prompt",
-            prompt_response="Synthetic destination is incorrect.",
-        )
-        await page.wait_for_function(
-            "() => document.querySelector('#review-count').textContent === '1'"
-        )
-        assert_sources_unchanged()
-
-        await page.locator(".review-item").first.click()
-        await page.locator("#review-detail").wait_for(state="visible")
-        await _click_and_handle_dialog(
-            page,
-            page.get_by_role(
-                "button",
-                name="Confirm (simulated)",
-            ),
+            page.locator("#reject-preview-form button[type='submit']"),
             expected_type="confirm",
         )
         await page.wait_for_function(
-            "() => document.querySelector('#review-count').textContent === '0'"
+            "document.querySelectorAll('.review-item').length === 1"
         )
+        if await page.locator(".review-item").count() != 1:
+            raise AssertionError("Rejecting a preview did not update the reviewer queue.")
         assert_sources_unchanged()
 
-        await page.locator("#sign-out").click()
-        await page.locator('[name="username"]').fill("cavt-load-observer")
-        await page.locator('[name="password"]').fill(demo_password)
-        await page.get_by_role("button", name="Sign in").click()
-        await page.wait_for_selector("#workspace:not(.hidden)")
-        await page.wait_for_function(
-            "() => document.querySelector('#record-count').textContent === '1'"
+        await page.locator(".review-item").first.click()
+        await page.locator("#preview-detail-panel").wait_for(state="visible")
+        await _click_and_handle_dialog(
+            page,
+            page.locator("#approve-preview"),
+            expected_type="confirm",
         )
+        await page.locator(".empty").wait_for()
+        if await page.locator(".review-item").count() != 0:
+            raise AssertionError("Approving a preview did not clear the reviewer queue.")
+        assert_sources_unchanged()
+
+        await page.locator("#logout-button").click()
+        await _sign_in(page, "cavt-load-observer", demo_password)
+        await page.goto(f"{base_url}/assistant.html", wait_until="networkidle")
         await page.locator("#task").select_option("search")
         observer_scope = await _search_scoped_to_library(
             page,
@@ -646,7 +691,7 @@ async def run(
         async with page.expect_response(
             lambda response: response.url.endswith("/api/ask")
         ) as observer_permission_event:
-            await page.locator("#ask-submit").click()
+            await page.locator("#ask-form button[type='submit']").click()
         observer_permission_payload = await (
             await observer_permission_event.value
         ).json()
@@ -658,7 +703,7 @@ async def run(
             raise AssertionError("T6 observer received evidence outside its ACL.")
         assert_sources_unchanged()
 
-        await page.locator("#language-toggle").click()
+        await page.locator("#locale-toggle").click()
         direction = await page.locator("html").get_attribute("dir")
         language = await page.locator("html").get_attribute("lang")
         if (direction, language) != ("rtl", "ar"):
