@@ -111,9 +111,12 @@ def _manifest_row(
     source: str,
     path: str,
     title: str,
+    kind: str = "",
     version: str = "1",
     supersedes: str = "",
     reply_id: str = "",
+    reply_required: bool = False,
+    due_date: str = "",
     allowed_users: str = "",
     allowed_roles: str = "",
 ) -> dict[str, str]:
@@ -122,13 +125,15 @@ def _manifest_row(
         "source": source,
         "path": path,
         "title": title,
+        "kind": kind,
         "department": "records",
         "status": "approved",
         "version": version,
         "supersedes": supersedes,
         "date": "2026-06-12",
-        "due_date": "",
+        "due_date": due_date,
         "reply_id": reply_id,
+        "reply_required": "true" if reply_required else "",
         "allowed_users": allowed_users,
         "allowed_roles": allowed_roles,
     }
@@ -227,6 +232,7 @@ def test_imports_six_local_files_with_acl_versions_reply_and_hash_idempotence(
             source="diwan",
             path="diwan/english.txt",
             title="Synthetic English correspondence",
+            kind="correspondence",
             reply_id="ROW-AR",
             allowed_roles="staff",
         ),
@@ -249,6 +255,9 @@ def test_imports_six_local_files_with_acl_versions_reply_and_hash_idempotence(
             source="diwan",
             path="diwan/restricted.docx",
             title="Synthetic restricted record",
+            kind="correspondence",
+            due_date="2027-01-31",
+            reply_required=True,
             allowed_roles="reviewer",
         ),
         _manifest_row(
@@ -294,6 +303,9 @@ def test_imports_six_local_files_with_acl_versions_reply_and_hash_idempotence(
         assert len(documents) == 6
         assert documents["ROW-V2"].supersedes_document_id == documents["ROW-V1"].id
         assert documents["ROW-EN"].replied_by_id == documents["ROW-AR"].id
+        assert documents["ROW-EN"].kind == "correspondence"
+        assert documents["ROW-RESTRICTED"].reply_required is True
+        assert str(documents["ROW-RESTRICTED"].due_date) == "2027-01-31"
         assert session.scalars(
             select(DocumentACL).where(
                 DocumentACL.document_id == documents["ROW-V2"].id
@@ -354,8 +366,61 @@ def test_imports_six_local_files_with_acl_versions_reply_and_hash_idempotence(
     with import_session_factory() as session:
         assert len(list(session.scalars(select(Document)))) == 6
 
+    (shared / "version-three.txt").write_text(
+        "Synthetic third version of a shared procedure.",
+        encoding="utf-8",
+    )
+    updated_rows = [dict(row) for row in rows]
+    for row in updated_rows:
+        if row["id"] == "ROW-V2":
+            row["allowed_roles"] = "staff"
+    updated_rows.append(
+        _manifest_row(
+            record_id="ROW-V3",
+            source="shared",
+            path="shared/version-three.txt",
+            title="Synthetic procedure version three",
+            version="3",
+            supersedes="ROW-V2",
+            allowed_users="import-reader",
+        )
+    )
+    _write_manifest(tmp_path, updated_rows)
+    changed_rows, errors, _unlisted = load_manifest(tmp_path)
+    assert errors == []
+    changed = processor.process(changed_rows, dry_run=False)
+    assert changed.imported == 2
+    assert changed.skipped == 5
+    assert changed.failed == 0
+
+    with import_session_factory() as session:
+        updated_documents = {
+            document.source_record_id: document
+            for document in session.scalars(select(Document))
+        }
+        assert len(updated_documents) == 7
+        assert (
+            updated_documents["ROW-V3"].supersedes_document_id
+            == updated_documents["ROW-V2"].id
+        )
+    assert _can_read(
+        import_session_factory,
+        staff_id,
+        updated_documents["ROW-V2"].id,
+    )
+    assert not _can_read(
+        import_session_factory,
+        reader_id,
+        updated_documents["ROW-V2"].id,
+    )
+
+    third = processor.process(changed_rows, dry_run=False)
+    assert third.imported == 0
+    assert third.skipped == 7
+    assert third.failed == 0
+
     with import_session_factory.begin() as session:
-        assert _delete_imported_documents(session) == 6
+        assert _delete_imported_documents(session) == 7
     with import_session_factory() as session:
         assert session.scalar(select(Document.id)) is None
         assert session.scalar(select(User.id)) is not None

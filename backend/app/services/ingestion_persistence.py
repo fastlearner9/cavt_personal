@@ -405,6 +405,7 @@ class DocumentIngestionPersistenceService:
         document.version = request.version
         document.closed_by = request.closed_by
         document.due_date = request.due_date
+        document.reply_required = request.reply_required
         document.partner = request.partner
         document.content_hash = request.content_hash
         document.ingestion_status = result.status

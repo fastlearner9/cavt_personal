@@ -51,6 +51,7 @@ MANIFEST_FIELDS = (
     "source",
     "path",
     "title",
+    "kind",
     "department",
     "status",
     "version",
@@ -58,6 +59,7 @@ MANIFEST_FIELDS = (
     "date",
     "due_date",
     "reply_id",
+    "reply_required",
     "allowed_users",
     "allowed_roles",
 )
@@ -73,6 +75,7 @@ class ManifestRow:
     source: str
     path: Path
     title: str
+    kind: str | None
     department: str | None
     status: str
     version: str
@@ -80,6 +83,7 @@ class ManifestRow:
     date: date | None
     due_date: date | None
     reply_id: str | None
+    reply_required: bool
     allowed_users: tuple[str, ...]
     allowed_roles: tuple[str, ...]
 
@@ -225,9 +229,14 @@ def load_manifest(root: Path) -> tuple[list[ManifestRow], list[str], int]:
     with stream:
         reader = csv.DictReader(stream)
         headers = reader.fieldnames or []
+        legacy_fields = set(MANIFEST_FIELDS) - {"kind", "reply_required"}
         if (
             len(headers) != len(set(headers))
-            or set(headers) != set(MANIFEST_FIELDS)
+            or frozenset(headers)
+            not in {
+                frozenset(MANIFEST_FIELDS),
+                frozenset(legacy_fields),
+            }
         ):
             return [], ["manifest columns do not match the required schema."], 0
 
@@ -243,6 +252,9 @@ def load_manifest(root: Path) -> tuple[list[ManifestRow], list[str], int]:
                 for key in MANIFEST_FIELDS
             }
             try:
+                reply_required_value = values["reply_required"].casefold()
+                if reply_required_value not in {"", "true", "false"}:
+                    raise ValueError("reply_required must be true or false.")
                 required = ("id", "source", "path", "title", "status", "version")
                 if any(not values[key] for key in required):
                     raise ValueError("a required field is empty.")
@@ -261,6 +273,7 @@ def load_manifest(root: Path) -> tuple[list[ManifestRow], list[str], int]:
                     source=source,
                     path=path,
                     title=values["title"],
+                    kind=values["kind"] or None,
                     department=values["department"] or None,
                     status=values["status"],
                     version=values["version"],
@@ -268,6 +281,7 @@ def load_manifest(root: Path) -> tuple[list[ManifestRow], list[str], int]:
                     date=_parse_date(values["date"], "date"),
                     due_date=_parse_date(values["due_date"], "due_date"),
                     reply_id=values["reply_id"] or None,
+                    reply_required=reply_required_value == "true",
                     allowed_users=_parse_acl_list(
                         values["allowed_users"],
                         "allowed_users",
@@ -300,7 +314,9 @@ def _request_for(row: ManifestRow, content_hash: str) -> DocumentIngestionReques
         id=row.record_id,
         version=row.version,
         title=row.title,
-        document_type=row.path.suffix.lstrip(".").casefold(),
+        document_type=(
+            row.kind or row.path.suffix.lstrip(".").casefold()
+        ),
         source=row.source,
         file_ref="folder-import",
         department=row.department,
@@ -309,6 +325,7 @@ def _request_for(row: ManifestRow, content_hash: str) -> DocumentIngestionReques
         supersedes=row.supersedes,
         due_date=row.due_date,
         reply_id=row.reply_id,
+        reply_required=row.reply_required,
         content_hash=content_hash,
     )
 
@@ -368,9 +385,15 @@ class FolderImportProcessor:
 
                 if self._session_factory is None:
                     raise RuntimeError("The import database is not initialized.")
+                user_ids, role_ids = self._resolve_permissions(
+                    row,
+                    self._session_factory,
+                )
                 duplicate = self._existing_duplicate(
                     row,
                     content_hash,
+                    user_ids,
+                    role_ids,
                     self._session_factory,
                 )
                 if duplicate == "same":
@@ -383,10 +406,6 @@ class FolderImportProcessor:
                 if self._ingestion_service is None or self._owner_id is None:
                     raise RuntimeError("The import database is not initialized.")
 
-                user_ids, role_ids = self._resolve_permissions(
-                    row,
-                    self._session_factory,
-                )
                 response = self._ingestion_service.ingest_path(
                     request,
                     row.path,
@@ -429,6 +448,8 @@ class FolderImportProcessor:
     def _existing_duplicate(
         row: ManifestRow,
         content_hash: str,
+        allowed_user_ids: list[int],
+        allowed_role_ids: list[int],
         session_factory: sessionmaker[Session],
     ) -> str | None:
         with session_factory() as session:
@@ -440,7 +461,71 @@ class FolderImportProcessor:
                 )
             )
             if existing is not None:
-                return "same" if existing.content_hash == content_hash else "conflict"
+                if existing.content_hash != content_hash:
+                    return "conflict"
+                expected_kind = (
+                    row.kind or row.path.suffix.lstrip(".").casefold()
+                )
+                supersedes_record_id = (
+                    session.scalar(
+                        select(Document.source_record_id).where(
+                            Document.id == existing.supersedes_document_id
+                        )
+                    )
+                    if existing.supersedes_document_id is not None
+                    else None
+                )
+                reply_record_id = (
+                    session.scalar(
+                        select(Document.source_record_id).where(
+                            Document.id == existing.replied_by_id
+                        )
+                    )
+                    if existing.replied_by_id is not None
+                    else None
+                )
+                metadata_matches = (
+                    existing.title == row.title
+                    and existing.kind == expected_kind
+                    and existing.department == row.department
+                    and existing.status == row.status
+                    and existing.date == row.date
+                    and existing.due_date == row.due_date
+                    and existing.reply_required == row.reply_required
+                    and supersedes_record_id == row.supersedes
+                    and reply_record_id == row.reply_id
+                )
+                existing_user_acls = set(
+                    session.execute(
+                        select(
+                            DocumentACL.user_id,
+                            DocumentACL.permission,
+                        ).where(DocumentACL.document_id == existing.id)
+                    )
+                )
+                existing_role_acls = set(
+                    session.execute(
+                        select(
+                            DocumentRoleACL.role_id,
+                            DocumentRoleACL.permission,
+                        ).where(
+                            DocumentRoleACL.document_id == existing.id
+                        )
+                    )
+                )
+                expected_user_acls = {
+                    (user_id, "read") for user_id in allowed_user_ids
+                }
+                expected_role_acls = {
+                    (role_id, "read") for role_id in allowed_role_ids
+                }
+                return (
+                    "same"
+                    if metadata_matches
+                    and existing_user_acls == expected_user_acls
+                    and existing_role_acls == expected_role_acls
+                    else None
+                )
             matching_hash = session.scalar(
                 select(Document.id).where(Document.content_hash == content_hash)
             )

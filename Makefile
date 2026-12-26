@@ -1,4 +1,4 @@
-.PHONY: synthetic import import-remove eval eval-check eval-legacy eval-audit eval-phase3 browser-test load-test bootstrap-test live-eval live-load live-browser test demo docker-up docker-down
+.PHONY: synthetic import import-remove doctor sample-files eval eval-check eval-legacy eval-audit eval-phase3 browser-test load-test bootstrap-test live-eval live-load live-browser test demo docker-up docker-down
 
 BACKEND_PYTHON := .venv/bin/python
 
@@ -9,11 +9,17 @@ import:
 	@test -n "$(DIR)" || (echo "Usage: make import DIR=incoming [ARGS=--dry-run]"; exit 2)
 	cd backend && CAVT_DATASET=imported HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
 		GEMINI_ENABLED=false ANSWER_MODE=extractive \
-		$(BACKEND_PYTHON) -m app.folder_import "$(DIR)" $(ARGS)
+		$(BACKEND_PYTHON) -m app.folder_import "$(abspath $(DIR))" $(ARGS)
 
 import-remove:
 	cd backend && CAVT_DATASET=imported \
 		$(BACKEND_PYTHON) -m app.folder_import --remove --confirm
+
+sample-files:
+	cd backend && $(BACKEND_PYTHON) -m app.sample_files
+
+doctor:
+	cd backend && $(BACKEND_PYTHON) -m app.doctor
 
 eval:
 	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
