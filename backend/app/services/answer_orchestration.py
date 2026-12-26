@@ -300,7 +300,9 @@ class AnswerOrchestrationService:
                     started_at=started_at,
                 )
         generation_evidence = (
-            evidence if request.task == "agreements" else evidence[:5]
+            evidence
+            if request.task == "agreements" or self._is_conflict_question(effective_question)
+            else evidence[:5]
         )
         evidence_by_chunk_id = {
             item.chunk_id: item
@@ -901,6 +903,17 @@ class AnswerOrchestrationService:
             "إيداع", "أرشف", "مجلد", "التصنيف", "حفظ", "تحفظ",
         )
         return any(marker in normalized for marker in markers)
+
+    @staticmethod
+    def _is_conflict_question(question: str) -> bool:
+        normalized = normalize_arabic(question).casefold()
+        return any(
+            marker in normalized
+            for marker in (
+                "compare", "comparison", "contrast", "contradict", "conflict",
+                "قارن", "مقارنة", "التناقض", "المتعارض",
+            )
+        )
 
     @staticmethod
     def _number_facts(text: str) -> set[str]:
