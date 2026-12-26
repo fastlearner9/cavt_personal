@@ -124,7 +124,7 @@ def run(base_url: str = "http://127.0.0.1:8765", requests: int = 100) -> dict:
     p95 = latencies[math.ceil(0.95 * len(latencies)) - 1]
     return {
         "concurrency": 3,
-        "users": [username for username, _password in USERS],
+        "users": list(USERNAMES),
         "requests": requests,
         "http_200_count": statuses.count(200),
         "errors": sum(status != 200 for status in statuses),

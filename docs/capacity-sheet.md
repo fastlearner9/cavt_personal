@@ -1,47 +1,48 @@
 # CAVT MVP capacity sheet
 
-Hardware was recorded on 2026-12-26. The three-user service measurement is
-blocked because PostgreSQL is not listening on the configured port 5433.
+Measured on 2026-12-26 with the extractive answer mode, the synthetic PostgreSQL
+corpus, and the repository's `make load-test` runner.
+
+## Host snapshot
 
 | Item | Observed |
 |---|---|
-| OS | Linux 7.0.0, x86_64 |
-| CPU | AMD Ryzen 7 7435HS, 16 logical CPUs, 8 cores |
-| RAM | 7.1 GiB total; 2.8 GiB available at capture |
-| GPU | NVIDIA GeForce RTX 2050, 4 GiB |
-| Disk | 468 GB NVMe-class volume, 338 GB available |
+| OS / architecture | Linux, x86_64 |
+| CPU | AMD Ryzen 7 7435HS, 8 cores / 16 logical CPUs |
+| RAM | 7.1 GiB total; 2.2 GiB available at the time of inspection |
+| CPU and RAM under load | Not sampled by the runner |
 
-## Current dataset and load result
+## Dataset and three-user run
 
 | Item | Result |
 |---|---|
-| Synthetic record generator | 125 records |
-| API load requests | Not run; `make load-test` exited before serving because `127.0.0.1:5433` refused the connection |
-| Three-user p50 / p95 | Not measured |
-| HTTP errors / CPU / peak RAM during load | Not measured |
+| Synthetic documents / chunks | 125 / 125 |
+| Restricted documents | 15 |
+| Concurrent users | 3 (`cavt-staff`, `cavt-reviewer`, `cavt-load-observer`) |
+| Requests | 100 |
+| HTTP 200 / errors | 100 / 0 |
+| Search results checked | 1,373 |
+| Permission violations | 0 |
+| API latency p50 / p95 | 0.0682 s / 0.0717 s |
+| p95 target | 3.0 s |
 
-The repo's existing capacity runner is `backend/app/live_load_test.py`. Run it
-only after the test PostgreSQL database and app are ready; do not treat this
-sheet's hardware snapshot as a capacity result.
+## Reproduce
+
+Start the PostgreSQL service and make sure the configured `DATABASE_URL` points
+to the local `*_test` database. Then run:
+
+```bash
+make load-test
+```
+
+This target creates and drops an isolated test database, seeds synthetic
+records, starts the local API, and calls the existing three-worker load runner.
+It does not measure CPU or peak memory during the request run. It does not
+establish capacity beyond this host, this 125-record corpus, or this request
+mix.
 
 ## MVP assumptions
 
-- Extractive answer mode.
-- PostgreSQL with exact pgvector search at hackathon scale.
-- 384-dimensional multilingual-e5-small embeddings.
-- Three concurrent users.
-- 100+ synthetic records; 120-record generator is implemented.
-- Gemini is optional and external; it is not used for the offline default.
-
-## Run load measurement
-
-```bash
-cd backend
-python -m app.load_test \
-  --username demo-staff \
-  --password <generated-demo-password> \
-  --users 3 \
-  --requests 30
-```
-
-Do not report a result unless the command ran and output was captured.
+- Extractive answer mode; Gemini is disabled.
+- PostgreSQL with pgvector and 384-dimensional multilingual-e5-small embeddings.
+- Synthetic data only.

@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.auth import document_access_condition
 from app.models import (
     AuditEvent,
     Chunk,
@@ -28,6 +29,7 @@ from app.services.ingestion_persistence import (
     FailedIngestionResultError,
     PartialIngestionConflictError,
 )
+from app.postgres_seed import _inherit_version_acls_when_undeclared
 
 
 @pytest.fixture
@@ -471,6 +473,154 @@ def test_new_version_inherits_explicit_user_and_role_permissions(
     assert owner_id in child_users
     assert reviewer_id in child_users
     assert len(child_users) == 2
+
+
+def test_seeded_version_with_declared_acl_hides_title_from_old_reader(
+    ingestion_session_factory: sessionmaker[Session],
+) -> None:
+    owner_id = create_owner(ingestion_session_factory)
+    with ingestion_session_factory.begin() as session:
+        old_reader = User(username="old-version-reader", password_hash="test-hash")
+        new_reader = User(username="new-version-reader", password_hash="test-hash")
+        session.add_all([old_reader, new_reader])
+        session.flush()
+        old_reader_id = old_reader.id
+        new_reader_id = new_reader.id
+
+    parent_id = make_persistence_service(ingestion_session_factory).persist(
+        make_request(record_id="ACL-PARENT"),
+        make_result(),
+        owner_id=owner_id,
+    )
+    with ingestion_session_factory.begin() as session:
+        session.add(
+            DocumentACL(
+                document_id=parent_id,
+                user_id=old_reader_id,
+                permission="read",
+            )
+        )
+        parent = session.get(Document, parent_id)
+        assert parent is not None
+        child = Document(
+            source="shared",
+            source_record_id="ACL-CHILD",
+            title="Restricted current version title",
+            document_type="procedure",
+            owner_id=owner_id,
+            version="2",
+            logical_document_id=parent.logical_document_id,
+            supersedes_document_id=parent_id,
+        )
+        session.add(child)
+        session.flush()
+        child_id = child.id
+        session.add(
+            DocumentACL(
+                document_id=child_id,
+                user_id=new_reader_id,
+                permission="read",
+            )
+        )
+        _inherit_version_acls_when_undeclared(
+            session,
+            child,
+            parent,
+            has_declared_acls=True,
+        )
+
+    with ingestion_session_factory() as session:
+        visible_titles = list(
+            session.scalars(
+                select(Document.title).where(
+                    Document.id == child_id,
+                    document_access_condition(old_reader_id, "read"),
+                )
+            )
+        )
+        new_reader_titles = list(
+            session.scalars(
+                select(Document.title).where(
+                    Document.id == child_id,
+                    document_access_condition(new_reader_id, "read"),
+                )
+            )
+        )
+
+    assert visible_titles == []
+    assert new_reader_titles == ["Restricted current version title"]
+
+
+def test_seeded_version_without_declared_acl_inherits_parent_permissions(
+    ingestion_session_factory: sessionmaker[Session],
+) -> None:
+    owner_id = create_owner(ingestion_session_factory)
+    with ingestion_session_factory.begin() as session:
+        reader = User(username="inherited-seed-reader", password_hash="test-hash")
+        role = Role(name="inherited-seed-role")
+        session.add_all([reader, role])
+        session.flush()
+        reader_id = reader.id
+        role_id = role.id
+
+    parent_id = make_persistence_service(ingestion_session_factory).persist(
+        make_request(record_id="INHERIT-PARENT"),
+        make_result(),
+        owner_id=owner_id,
+    )
+    with ingestion_session_factory.begin() as session:
+        session.add_all(
+            [
+                DocumentACL(
+                    document_id=parent_id,
+                    user_id=reader_id,
+                    permission="read",
+                ),
+                DocumentRoleACL(
+                    document_id=parent_id,
+                    role_id=role_id,
+                    permission="read",
+                ),
+            ]
+        )
+        parent = session.get(Document, parent_id)
+        assert parent is not None
+        child = Document(
+            source="shared",
+            source_record_id="INHERIT-CHILD",
+            title="Inherited current version title",
+            document_type="procedure",
+            owner_id=owner_id,
+            version="2",
+            logical_document_id=parent.logical_document_id,
+            supersedes_document_id=parent_id,
+        )
+        session.add(child)
+        session.flush()
+        child_id = child.id
+        _inherit_version_acls_when_undeclared(
+            session,
+            child,
+            parent,
+            has_declared_acls=False,
+        )
+
+    with ingestion_session_factory() as session:
+        inherited_user_title = session.scalar(
+            select(Document.title).where(
+                Document.id == child_id,
+                document_access_condition(reader_id, "read"),
+            )
+        )
+        inherited_role_acl = session.scalar(
+            select(DocumentRoleACL).where(
+                DocumentRoleACL.document_id == child_id,
+                DocumentRoleACL.role_id == role_id,
+            )
+        )
+
+    assert inherited_user_title == "Inherited current version title"
+    assert inherited_role_acl is not None
 
 
 def test_audit_failure_rolls_back_replacement(

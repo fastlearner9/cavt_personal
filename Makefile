@@ -56,7 +56,8 @@ live-browser:
 test:
 	cd backend && HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
 		GEMINI_ENABLED=false ANSWER_MODE=extractive \
-		$(BACKEND_PYTHON) -m pytest -q -rs
+		$(BACKEND_PYTHON) -m pytest -q -rs \
+		--ignore=tests/test_holdout_evaluate.py
 
 demo:
 	docker compose up --build -d

@@ -136,13 +136,13 @@ class DocumentIngestionPersistenceService:
                         )
                     ).all()
                     for inherited_acl in inherited_user_acls:
-                        exists = session.scalar(
-                            select(DocumentACL.id).where(
+                        existing_acl = session.scalar(
+                            select(DocumentACL).where(
                                 DocumentACL.document_id == document.id,
                                 DocumentACL.user_id == inherited_acl.user_id,
                             )
                         )
-                        if exists is None:
+                        if existing_acl is None:
                             session.add(
                                 DocumentACL(
                                     document_id=document.id,
@@ -150,6 +150,8 @@ class DocumentIngestionPersistenceService:
                                     permission=inherited_acl.permission,
                                 )
                             )
+                        elif inherited_acl.permission == "write":
+                            existing_acl.permission = "write"
 
                     inherited_role_acls = session.scalars(
                         select(DocumentRoleACL).where(
@@ -157,13 +159,13 @@ class DocumentIngestionPersistenceService:
                         )
                     ).all()
                     for inherited_acl in inherited_role_acls:
-                        exists = session.scalar(
-                            select(DocumentRoleACL.id).where(
+                        existing_acl = session.scalar(
+                            select(DocumentRoleACL).where(
                                 DocumentRoleACL.document_id == document.id,
                                 DocumentRoleACL.role_id == inherited_acl.role_id,
                             )
                         )
-                        if exists is None:
+                        if existing_acl is None:
                             session.add(
                                 DocumentRoleACL(
                                     document_id=document.id,
@@ -171,6 +173,8 @@ class DocumentIngestionPersistenceService:
                                     permission=inherited_acl.permission,
                                 )
                             )
+                        elif inherited_acl.permission == "write":
+                            existing_acl.permission = "write"
 
                 if not created:
                     session.execute(
