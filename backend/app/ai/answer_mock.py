@@ -92,6 +92,27 @@ class MockAnswerGenerationAdapter:
             if len(token) >= 3
         }
 
+    @staticmethod
+    def _entity_keys(text: str) -> set[str]:
+        arabic_to_latin = {
+            "ب": "b", "ت": "t", "ث": "s", "ج": "j", "ح": "h",
+            "خ": "x", "د": "d", "ذ": "z", "ر": "r", "ز": "z",
+            "س": "s", "ش": "s", "ص": "s", "ض": "d", "ط": "t",
+            "ظ": "z", "ع": "a", "غ": "g", "ف": "f", "ق": "q",
+            "ك": "k", "ل": "l", "م": "m", "ن": "n", "ه": "h",
+            "ء": "", "ا": "", "و": "", "ي": "", "ى": "",
+        }
+        normalized = normalize_arabic(text).casefold()
+        keys = set()
+        for token in re.findall(r"[a-z]+|[\u0600-\u06ff]+", normalized):
+            if re.search(r"[\u0600-\u06ff]", token):
+                key = "".join(arabic_to_latin.get(character, "") for character in token)
+            else:
+                key = re.sub(r"[aeiou]", "", token)
+            if len(key) >= 3:
+                keys.add(key)
+        return keys
+
     def _ranked_evidence(
         self,
         question: str,
@@ -326,11 +347,12 @@ class MockAnswerGenerationAdapter:
             and item.metadata.partner
             and item.metadata.partner.casefold() in normalized_question
         }
-        if not partners and re.search(r"دلتا|delta", normalized_question, re.IGNORECASE):
+        if not partners:
+            question_keys = MockAnswerGenerationAdapter._entity_keys(question)
             partners = {
                 item.metadata.partner for item in evidence
                 if item.metadata is not None and item.metadata.partner
-                and "delta" in item.metadata.partner.casefold()
+                and question_keys & MockAnswerGenerationAdapter._entity_keys(item.metadata.partner)
             }
         if len(partners) != 1:
             return []
