@@ -501,8 +501,8 @@ def test_hybrid_search_fuses_vector_and_arabic_english_keyword_matches(
 
     assert [result.chunk_id for result in results] == [
         both_chunk,
-        vector_only_chunk,
         keyword_only_chunk,
+        vector_only_chunk,
     ]
     assert [result.chunk_id for result in results].count(both_chunk) == 1
     assert {result.chunk_id for result in limited_results} == {
@@ -512,8 +512,13 @@ def test_hybrid_search_fuses_vector_and_arabic_english_keyword_matches(
 
 
 def test_rrf_ties_are_broken_by_chunk_id(
+    monkeypatch,
     search_session_factory: sessionmaker[Session],
 ) -> None:
+    monkeypatch.setattr(
+        "app.services.document_search.KEYWORD_RRF_WEIGHT",
+        1.25,
+    )
     user_id, _ = _create_user(search_session_factory, "tie-reader")
     vector_document = _create_document(
         search_session_factory,

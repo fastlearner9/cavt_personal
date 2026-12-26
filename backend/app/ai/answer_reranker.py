@@ -4,12 +4,13 @@ from threading import Lock
 import numpy as np
 
 from app.ai.answer import AnswerEvidence, AnswerGenerationError
+from app.text_normalization import arabic_reranker_aliases
 
 
 RERANKER_MODEL = "Horizon-Labs/multilingual-reranker-small"
 RERANKER_REVISION = "71cee4be46041e0d204350b57189e5903fe735e1"
 RERANKER_ONNX_FILE = "onnx/model_quantized.onnx"
-RERANKER_MIN_SCORE = 0.2
+RERANKER_MIN_SCORE = 0.4
 RERANKER_CONFLICT_MIN_SCORE = 0.01
 RERANKER_MAX_LENGTH = 384
 RERANKER_BATCH_SIZE = 32
@@ -39,18 +40,30 @@ class CrossEncoderAnswerReranker:
                 if item.metadata is not None and item.metadata.title
                 else ""
             )
-            for sentence in self._sentences(item.quote):
-                passages.append(f"{title}\n{sentence}".strip())
-                candidates.append((index, item, sentence))
+            sentences = self._sentences(item.quote)
+            candidate_quotes = (
+                [
+                    " ".join(sentences[start : start + 2])
+                    for start in range(len(sentences) - 1)
+                ]
+                if len(sentences) > 1
+                else sentences
+            )
+            for quote in candidate_quotes:
+                passages.append(f"{title}\n{quote}".strip())
+                candidates.append((index, item, quote))
         if not candidates:
             return [], 0.0
 
         self._load()
+        ranking_question = " ".join(
+            (question, *arabic_reranker_aliases(question))
+        )
         scores: list[float] = []
         for start in range(0, len(passages), RERANKER_BATCH_SIZE):
             batch = passages[start : start + RERANKER_BATCH_SIZE]
             encoded = self._tokenizer(
-                [question] * len(batch),
+                [ranking_question] * len(batch),
                 batch,
                 padding=True,
                 truncation=True,
@@ -89,6 +102,9 @@ class CrossEncoderAnswerReranker:
             reverse=True,
         )
         return [item for _, item in ranked], ranked[0][0]
+
+    def warmup(self) -> None:
+        self._load()
 
     def _load(self) -> None:
         if self._shared_session is None:

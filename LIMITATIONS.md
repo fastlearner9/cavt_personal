@@ -9,9 +9,16 @@
   failure to retrieve the expected source for H2-05, and neither side of the
   contradiction fully cited in H2-07/H2-08. Five expected abstentions returned
   answers. These are known functional failures.
-- The latest 70-question tuning run (`make eval`) measured recall@5 0.8286
-  overall (Arabic 0.6667, English 0.95), strict citations 19/43,
-  abstention 9/14, 5 false answers, 3 false refusals, and leakage 0.
+- The latest 70-question tuning run (`make eval`) measured recall@5 0.9714
+  overall (Arabic 1.0, English 0.95), strict citations 26/43 (Arabic 10/20,
+  English 16/23), abstention accuracy 0.6429, 5 false answers, 3 false
+  refusals, leakage 0, and answer p95 1.676 seconds (Arabic 1.7791, English
+  1.5798).
+- Arabic query aliases are kept because an otherwise identical tuning run with
+  both search and reranker aliases disabled fell to recall@5 0.7429 overall
+  (Arabic 0.4667, English 0.95) and strict citations 21/42. The alias-enabled
+  run had better recall and citations, but also one more false answer (5 vs. 4)
+  and lower abstention accuracy (0.6429 vs. 0.7143); these trade-offs remain.
 - The 30-question check split was run once on the prior code revision
   `3953de9`: recall@5 0.60 overall (Arabic 0.40, English 1.0), strict
   citations 6/15, abstention 6/6, 0 false answers, 5 false refusals, and

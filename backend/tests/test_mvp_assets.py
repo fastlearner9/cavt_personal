@@ -2,7 +2,11 @@ import json
 
 from app.evaluate import build_questions, run
 from app.synthetic_corpus import generate
-from app.text_normalization import normalize_arabic
+from app.text_normalization import (
+    arabic_reranker_aliases,
+    arabic_search_aliases,
+    normalize_arabic,
+)
 from app.ai.local_ingestion import LocalFixtureIngestionAdapter
 from app.schemas import DocumentMetadata
 from docx import Document
@@ -112,6 +116,24 @@ def test_arabic_normalization_unifies_common_forms_and_digits() -> None:
     normalized = normalize_arabic("المُشْتَرَيَاتِــة ١٢٣")
     assert normalized == "المشترياته 123"
 
+def test_arabic_search_aliases_cover_bilingual_domain_terms() -> None:
+    assert "training reports" in arabic_search_aliases(
+        "ما المجلد المحدد لتقارير التدريب؟"
+    )
+    assert "reply" in arabic_search_aliases(
+        "ماذا يذكر السجل عن الرد على طلب أغسطس؟"
+    )
+    assert "supplier identity checks" in arabic_search_aliases(
+        "ما خطوة التحقق من المورد في الإجراء السابق المستبدل؟"
+    )
+
+
+def test_arabic_reranker_aliases_add_general_contrast_vocabulary() -> None:
+    aliases = arabic_reranker_aliases(
+        "قارن بين سجل المشتريات المسودة والقرار المستبدل."
+    )
+
+    assert {"compare", "record", "procurement", "draft", "decision", "superseded"} <= set(aliases)
 
 def test_local_docx_ingestion_is_offline_and_successful() -> None:
     with tempfile.TemporaryDirectory() as directory:

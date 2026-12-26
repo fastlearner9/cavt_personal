@@ -816,4 +816,4 @@ def test_postgres_search_keeps_valid_keyword_only_result(
     assert len(rows) == 1
     assert rows[0].document_id == expected_document_id
     assert rows[0].text.startswith("Rarephrase keyword-only proof")
-    assert rows[0].relevance_score == pytest.approx(1 / 61)
+    assert rows[0].relevance_score == pytest.approx(2 / 61)

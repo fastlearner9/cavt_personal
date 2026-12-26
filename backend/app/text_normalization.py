@@ -27,8 +27,19 @@ ARABIC_ENGLISH_SEARCH_ALIASES = (
     ("الخدمه", ("service",)),
     ("مره", ("monthly", "frequency")),
     ("تعديل", ("changes", "amendment")),
+    ("توقيع", ("sign-off",)),
+    ("اتفاقيه", ("agreement",)),
+    ("تقارير التدريب", ("training reports",)),
+    ("الرد", ("reply", "response")),
+    ("التحقق من المورد", ("supplier identity checks",)),
     ("يوافق", ("approve", "sign-off")),
     ("الاتفاق", ("agreement",)),
+)
+ARABIC_ENGLISH_RERANKER_ALIASES = (
+    ("قارن", ("compare",)),
+    ("سجل", ("record",)),
+    ("القرار", ("decision",)),
+    ("المستبدل", ("superseded",)),
 )
 
 
@@ -52,5 +63,22 @@ def arabic_search_aliases(text: str) -> tuple[str, ...]:
             for phrase, aliases in ARABIC_ENGLISH_SEARCH_ALIASES
             if phrase in normalized
             for alias in aliases
+        )
+    )
+
+
+def arabic_reranker_aliases(text: str) -> tuple[str, ...]:
+    normalized = normalize_arabic(text).casefold()
+    return tuple(
+        dict.fromkeys(
+            (
+                *arabic_search_aliases(text),
+                *(
+                    alias
+                    for phrase, aliases in ARABIC_ENGLISH_RERANKER_ALIASES
+                    if phrase in normalized
+                    for alias in aliases
+                ),
+            )
         )
     )
