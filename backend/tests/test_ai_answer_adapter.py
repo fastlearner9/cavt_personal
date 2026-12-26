@@ -493,7 +493,8 @@ def test_mock_filing_suggestion_uses_fields_from_guide_evidence() -> None:
         42,
         quote=(
             "Reports belong in /Demo/Training/Reports. Use category Training, "
-            "department Programs, and tag training-report."
+            "department Programs, owner Training lead, and tags "
+            "quarterly-report, training-report."
         ),
     )
 
@@ -502,8 +503,9 @@ def test_mock_filing_suggestion_uses_fields_from_guide_evidence() -> None:
     assert result is not None
     assert result.category == "Training"
     assert result.department == "Programs"
+    assert result.owner == "Training lead"
     assert result.folder == "/Demo/Training/Reports"
-    assert result.tags == ["training-report"]
+    assert result.tags == ["quarterly-report", "training-report"]
     assert result.guide_evidence_id == guide.chunk_id
 
 

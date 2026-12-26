@@ -501,7 +501,11 @@ class MockAnswerGenerationAdapter:
         if not guide_rules:
             return None
         guide_text = guide_rules[0].quote
-        folder_match = re.search(r"\bbelong in\s+(\S+)", guide_text, re.IGNORECASE)
+        folder_match = re.search(
+            r"\b(?:belong in|folder)\s+(\S+)",
+            guide_text,
+            re.IGNORECASE,
+        )
         category_match = re.search(
             r"\bcategory\s+([^,.;]+)",
             guide_text,
@@ -512,7 +516,16 @@ class MockAnswerGenerationAdapter:
             guide_text,
             re.IGNORECASE,
         )
-        tag_match = re.search(r"\btag\s+([A-Za-z0-9_-]+)", guide_text, re.IGNORECASE)
+        owner_match = re.search(
+            r"\bowner\s+([^,.;]+)",
+            guide_text,
+            re.IGNORECASE,
+        )
+        tag_match = re.search(
+            r"\btags?\s+([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)",
+            guide_text,
+            re.IGNORECASE,
+        )
         return FilingSuggestion(
             category=(
                 category_match.group(1).strip()
@@ -524,8 +537,12 @@ class MockAnswerGenerationAdapter:
                 if department_match
                 else report.department
             ),
-            owner=None,
+            owner=owner_match.group(1).strip() if owner_match else None,
             folder=folder_match.group(1).rstrip(".,;") if folder_match else "/Review",
-            tags=[tag_match.group(1)] if tag_match else ["report"],
+            tags=(
+                [tag.strip() for tag in tag_match.group(1).split(",")]
+                if tag_match
+                else ["report"]
+            ),
             guide_evidence_id=guide_rules[0].chunk_id,
         )
