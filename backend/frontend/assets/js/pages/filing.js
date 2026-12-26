@@ -1,15 +1,12 @@
 import { get, post } from '../api.js';
 import { t } from '../i18n.js';
-import { citationCard, errorState, escapeHtml, pageHeader } from '../ui.js';
+import { citationCard, errorState, escapeHtml, filingPreviewDetails, pageHeader } from '../ui.js';
 
 const detectLanguage = (text) => /[\u0600-\u06ff]/u.test(text) ? 'ar' : 'en';
 
 function previewHtml(result, lang) {
   const preview = result.preview;
-  const fields = preview
-    ? Object.entries(preview).map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(Array.isArray(value) ? value.join(', ') : value)}</dd></div>`).join('')
-    : '';
-  return `<section class="card card-pad filing-result"><h2>${escapeHtml(t('filing.done', lang))}</h2>${preview ? `<dl class="metadata-grid">${fields}</dl>` : ''}<p class="hint">${escapeHtml(t('note.previewOnly', lang))}</p>${(result.citations || []).map((citation) => citationCard(citation, lang)).join('')}</section>`;
+  return `<section class="card card-pad filing-result"><h2>${escapeHtml(t('filing.done', lang))}</h2>${preview ? filingPreviewDetails(preview, lang) : ''}<p class="hint">${escapeHtml(t('note.previewOnly', lang))}</p>${(result.citations || []).map((citation) => citationCard(citation, lang)).join('')}</section>`;
 }
 
 export default async function render(root, { profile, lang }) {

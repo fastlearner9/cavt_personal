@@ -54,16 +54,22 @@ export function statusLabel(status, lang) {
   return labels[String(status).toLowerCase()] || String(status);
 }
 
-export function citationCard(citation, lang) {
+export function citationCard(citation, lang, seenPreviousVersions = new Set()) {
   const meta = [
     `<span>${escapeHtml(sourceLabel(citation.source, lang))}</span>`,
     `<span>${escapeHtml(statusLabel(citation.status, lang) || t('label.notSpecified', lang))}</span>`,
     `<span>${escapeHtml(t('label.version', lang))} ${escapeHtml(citation.version || t('label.notSpecified', lang))}</span>`,
     `<span>${escapeHtml(t('label.date', lang))}: <bdi class="citation-date" dir="ltr">${escapeHtml(citation.date || t('label.notSpecified', lang))}</bdi></span>`,
   ];
-  const previous = (citation.previous_versions || []).map((version) => {
+  const previous = (citation.previous_versions || []).filter((version) => {
+    const versionId = String(version.source_record_id || version.document_id);
+    if (seenPreviousVersions.has(versionId)) return false;
+    seenPreviousVersions.add(versionId);
+    return true;
+  }).map((version) => {
     const state = statusLabel(version.status, lang) || t('status.superseded', lang);
-    const link = `<a class="previous-version-link" href="/document.html?id=${encodeURIComponent(version.document_id)}">${escapeHtml(version.title)} · ${escapeHtml(version.version)}</a>`;
+    const versionId = version.source_record_id || version.document_id;
+    const link = `<a class="previous-version-link" data-version-id="${escapeHtml(versionId)}" href="/document.html?id=${encodeURIComponent(version.document_id)}">${escapeHtml(version.title)} · ${escapeHtml(version.version)}</a>`;
     const date = version.date ? ` <bdi class="citation-date" dir="ltr">${escapeHtml(version.date)}</bdi>` : '';
     return `<li>${link}<span class="previous-version-status">${escapeHtml(state)}</span>${date}</li>`;
   }).join('');
@@ -76,4 +82,28 @@ export function citationCard(citation, lang) {
     ${previous ? `<details class="previous-versions"><summary>${escapeHtml(t('label.previousVersions', lang))}</summary><ul>${previous}</ul></details>` : ''}
     </details>
   </article>`;
+}
+
+export function filingPreviewDetails(preview, lang) {
+  const fields = [
+    ['label.category', 'category'],
+    ['label.folder', 'folder'],
+    ['label.department', 'department'],
+    ['label.owner', 'owner'],
+    ['label.tags', 'tags'],
+  ];
+  const renderedFields = new Set(fields.map(([, key]) => key));
+  const formatValue = (value) => {
+    const normalized = Array.isArray(value) ? value.join(', ') : value;
+    return normalized === null || normalized === undefined || normalized === ''
+      ? t('label.notSpecified', lang)
+      : normalized;
+  };
+  const requiredFields = fields.map(([label, key]) => (
+    `<div><dt>${escapeHtml(t(label, lang))}</dt><dd>${escapeHtml(formatValue(preview[key]))}</dd></div>`
+  ));
+  const otherFields = Object.entries(preview)
+    .filter(([key]) => !renderedFields.has(key))
+    .map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(formatValue(value))}</dd></div>`);
+  return `<dl class="metadata-grid">${[...requiredFields, ...otherFields].join('')}</dl><p class="hint approval-required">${escapeHtml(t('note.approvalRequired', lang))}</p>`;
 }

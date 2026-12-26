@@ -264,6 +264,74 @@ async def run(
             raise AssertionError("Staff could read reviewer preview details in the merged UI.")
         await page.goto(f"{base_url}/assistant.html", wait_until="networkidle")
 
+        authorized_followups = await page.evaluate(
+            """async () => {
+              const token = sessionStorage.getItem('cavt-demo-access-token');
+              const response = await fetch('/api/followups', {
+                headers: { Authorization: 'Bearer ' + token },
+              });
+              if (!response.ok) throw new Error('Follow-up list request failed.');
+              return await response.json();
+            }"""
+        )
+        expected_followup_ids = {
+            str(
+                item["evidence"]["document_id"]
+                if item["evidence"] is not None
+                else item["reference"] or item["document_id"]
+            )
+            for item in authorized_followups
+        }
+        if len(authorized_followups) != 5:
+            raise AssertionError(
+                "The staff API fixture should expose five authorized follow-ups, "
+                f"got {len(authorized_followups)}."
+            )
+        for locale in ("en", "ar"):
+            if await page.locator("html").get_attribute("lang") != locale:
+                await page.locator("#locale-toggle").click()
+            followup_example = page.locator(".example-question").last
+            await followup_example.click()
+            if await page.locator("#task").input_value() != "followups":
+                raise AssertionError(
+                    f"The {locale} follow-up shortcut did not select its task."
+                )
+            async with page.expect_request(
+                lambda request: request.url.endswith("/api/ask")
+            ) as followup_request, page.expect_response(
+                lambda response: response.url.endswith("/api/ask")
+            ) as followup_event:
+                await page.locator("#ask-form button[type='submit']").click()
+            followup_request_payload = (
+                await followup_request.value
+            ).post_data_json
+            followup_payload = await (await followup_event.value).json()
+            await _wait_for_answer(page)
+            if (
+                followup_request_payload["task"] != "followups"
+                or followup_request_payload["locale"] != locale
+            ):
+                raise AssertionError(
+                    f"The {locale} follow-up shortcut sent the wrong API request: "
+                    f"{followup_request_payload}"
+                )
+            actual_followup_ids = {
+                item["record_id"] for item in followup_payload["items"]
+            }
+            if (
+                actual_followup_ids != expected_followup_ids
+                or await page.locator("#answer-output .answer-text p").count()
+                != len(authorized_followups)
+            ):
+                raise AssertionError(
+                    f"The {locale} follow-up answer differed from the authorized "
+                    f"database list: {actual_followup_ids} vs "
+                    f"{expected_followup_ids}."
+                )
+        if await page.locator("html").get_attribute("lang") != "en":
+            await page.locator("#locale-toggle").click()
+        await page.locator("#task").select_option("search")
+
         staff_scope = await _search_scoped_to_library(
             page,
             "Which approved procedure governs procurement?",
@@ -348,7 +416,17 @@ async def run(
                 f"citation={rendered_citation!r}, expected={citation!r}"
             )
         await visible_citation.locator("details.previous-versions > summary").click()
-        if await visible_citation.locator(".previous-version-link").count() == 0:
+        previous_version_links = page.locator(
+            "#answer-output .previous-version-link"
+        )
+        previous_version_ids = await previous_version_links.evaluate_all(
+            "(links) => links.map((link) => link.dataset.versionId)"
+        )
+        if (
+            await visible_citation.locator(".previous-version-link").count() == 0
+            or len(previous_version_ids) != len(set(previous_version_ids))
+            or "SYN-125" not in previous_version_ids
+        ):
             raise AssertionError("The previous procurement version was not linked.")
         prior_version_status = await visible_citation.locator(
             ".previous-version-status"
@@ -384,12 +462,32 @@ async def run(
         ).is_visible()
         if not language_mismatch_note_visible:
             raise AssertionError("The answer omitted its no-translation note.")
+        historical_record_ids = {
+            version["source_record_id"]
+            for citation in mismatch_payload["citations"]
+            for version in citation["previous_versions"]
+            if version["source_record_id"] is not None
+        }
+        answer_citation_ids = {
+            citation_id
+            for item in mismatch_payload["items"]
+            if item["record_id"] not in historical_record_ids
+            for citation_id in item["citation_ids"]
+        }
+        answer_quotes = [
+            citation["quote"]
+            for citation in mismatch_payload["citations"]
+            if citation["id"] in answer_citation_ids
+        ]
         if (
-            not mismatch_payload["citations"]
+            not answer_quotes
             or mismatch_payload["answer"]
-            != " ".join(citation["quote"] for citation in mismatch_payload["citations"])
+            != " ".join(answer_quotes)
         ):
-            raise AssertionError("The mismatched-language answer translated or changed evidence.")
+            raise AssertionError(
+                "The mismatched-language answer translated or changed evidence: "
+                f"request={mismatch_request_payload}, response={mismatch_payload}"
+            )
 
         await page.locator("#answer-locale").select_option("auto")
         await page.locator("#locale-toggle").click()
@@ -625,22 +723,73 @@ async def run(
         if not training_document_id:
             raise AssertionError("The filing form omitted its accessible training report.")
         await page.locator("#document-id").select_option(value=training_document_id)
-        for _ in range(2):
-            await page.locator("#question").fill(
-                "Where should this training completion report be stored?"
+        for filing_locale in ("en", "ar"):
+            if await page.locator("html").get_attribute("lang") != filing_locale:
+                await page.locator("#locale-toggle").click()
+            await page.locator("#task").select_option("filing")
+            await page.locator("#document-id").select_option(
+                value=training_document_id
             )
-            async with page.expect_response(
+            await page.locator("#question").fill(
+                "أين يجب حفظ تقرير إكمال التدريب؟"
+                if filing_locale == "ar"
+                else "Where should this training completion report be stored?"
+            )
+            async with page.expect_request(
+                lambda request: request.url.endswith("/api/ask")
+            ) as filing_request, page.expect_response(
                 lambda response: response.url.endswith("/api/ask")
             ) as filing_event:
                 await page.locator("#ask-form button[type='submit']").click()
+            filing_request_payload = (await filing_request.value).post_data_json
             filing_payload = await (await filing_event.value).json()
             await _wait_for_answer(page)
             preview = filing_payload.get("preview")
             if preview is None or preview.get("id") is None:
-                raise AssertionError("Filing workflow did not create a preview.")
+                raise AssertionError(
+                    "Filing workflow did not create a preview: "
+                    f"request={filing_request_payload}, response={filing_payload}"
+                )
+            filing_fields = await page.locator(
+                "#answer-output .metadata-grid"
+            ).inner_text()
+            expected_filing_labels = (
+                ("المجلد", "القسم", "المالك", "الوسوم")
+                if filing_locale == "ar"
+                else ("Folder", "Department", "Owner", "Tags")
+            )
+            approval_message = (
+                "يلزم اعتماد بشري" if filing_locale == "ar"
+                else "Human approval is required"
+            )
+            if (
+                filing_request_payload["task"] != "filing"
+                or filing_request_payload["locale"] != filing_locale
+                or any(label not in filing_fields for label in expected_filing_labels)
+                or approval_message
+                not in await page.locator(
+                    "#answer-output .approval-required"
+                ).inner_text()
+            ):
+                raise AssertionError(
+                    f"The {filing_locale} filing preview omitted required fields "
+                    "or its approval requirement."
+                )
+            for field in ("folder", "department", "owner"):
+                value = preview.get(field)
+                if value and str(value) not in filing_fields:
+                    raise AssertionError(
+                        f"The filing preview omitted its {field} value."
+                    )
+            if preview.get("tags") and any(
+                tag not in filing_fields for tag in preview["tags"]
+            ):
+                raise AssertionError("The filing preview omitted its tag values.")
             created_preview_ids.append(preview["id"])
             assert_sources_unchanged()
 
+        if await page.locator("html").get_attribute("lang") != "en":
+            await page.locator("#locale-toggle").click()
         await page.locator("#logout-button").click()
         await _sign_in(page, "cavt-reviewer", demo_password)
         await page.goto(f"{base_url}/inbox.html", wait_until="networkidle")

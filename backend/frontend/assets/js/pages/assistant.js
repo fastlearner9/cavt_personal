@@ -1,6 +1,6 @@
 import { get, post } from '../api.js';
 import { t } from '../i18n.js';
-import { citationCard, emptyState, errorState, escapeHtml, pageHeader } from '../ui.js';
+import { citationCard, emptyState, errorState, escapeHtml, filingPreviewDetails, pageHeader } from '../ui.js';
 
 const detectLanguage = (text) => /[\u0600-\u06ff]/u.test(text) ? 'ar' : 'en';
 
@@ -19,7 +19,10 @@ function formHtml(documents, lang, query, allowFiling) {
 function answerHtml(result, lang, requestedLocale) {
   const stateKey = `state.${result.state}`;
   const title = t(stateKey, lang);
-  const citations = (result.citations || []).map((citation) => citationCard(citation, lang)).join('');
+  const seenPreviousVersions = new Set();
+  const citations = (result.citations || []).map((citation) => (
+    citationCard(citation, lang, seenPreviousVersions)
+  )).join('');
   const actualEvidenceLanguage = result.citations?.find((citation) => citation.language)?.language;
   const languageMismatch = result.answer_adapter === 'extractive'
     && actualEvidenceLanguage
@@ -37,7 +40,7 @@ function answerHtml(result, lang, requestedLocale) {
   const fallback = result.fallback_reason
     ? `<span class="fallback-label">${lang === 'ar' ? 'استخدمنا الإجابة المستخرجة محليًا' : 'Local extractive fallback used'}</span>`
     : '';
-  const preview = result.preview ? `<section class="card card-pad"><h2 class="card-title">${escapeHtml(t('page.filing', lang))}</h2><dl class="metadata-grid">${Object.entries(result.preview).map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(Array.isArray(value) ? value.join(', ') : value)}</dd></div>`).join('')}</dl><p class="hint">${escapeHtml(t('note.previewOnly', lang))}</p></section>` : '';
+  const preview = result.preview ? `<section class="card card-pad"><h2 class="card-title">${escapeHtml(t('page.filing', lang))}</h2>${filingPreviewDetails(result.preview, lang)}<p class="hint">${escapeHtml(t('note.previewOnly', lang))}</p></section>` : '';
   return `<section class="answer-card answer-${escapeHtml(result.state)}">
     <div class="answer-heading"><h2>${escapeHtml(title)}</h2>${fallback}${result.elapsed_ms !== null && result.elapsed_ms !== undefined ? `<span class="hint">${escapeHtml(t('label.responseTime', lang))}: ${escapeHtml(result.elapsed_ms)} ms</span>` : ''}</div>
     ${languageMismatch ? `<p class="language-mismatch-note hint">${escapeHtml(t('note.noTranslation', lang))}</p><p class="source-excerpt-label">${escapeHtml(t('label.sourceText', lang))}</p>` : ''}
@@ -56,22 +59,23 @@ export default async function render(root, { profile, lang }) {
     ['dashboard.latest', 'Which procurement procedure is currently approved?', 'ما إجراء المشتريات المعتمد حاليًا؟'],
     ['dashboard.partner', 'Summarize the accessible agreement, minutes, and correspondence about Partner Delta.', 'لخص الاتفاقية والمحاضر والمراسلات المتاحة بشأن Partner Delta.'],
     ['dashboard.training', 'Where should a completed training report be filed?', 'أين يجب أرشفة تقرير التدريب المكتمل؟'],
-    ['dashboard.followup', 'Which accessible correspondence needs a reply?', 'أي المراسلات المتاحة تتطلب ردًا؟'],
+    ['dashboard.followup', 'Which accessible correspondence needs a reply?', 'أي المراسلات المتاحة تتطلب ردًا؟', 'followups'],
   ];
   root.innerHTML = `${pageHeader(t('page.assistant', lang), t('page.assistantSub', lang))}
     ${formHtml(documents, lang, query, profile.roles.includes('staff'))}
-    <div class="quick-links">${questions.map(([key, english, arabic]) => `<button type="button" class="btn btn-ghost example-question" data-question="${escapeHtml(lang === 'ar' ? arabic : english)}">${escapeHtml(t(key, lang))}</button>`).join('')}</div>`;
+    <div class="quick-links">${questions.map(([key, english, arabic, selectedTask]) => `<button type="button" class="btn btn-ghost example-question" data-question="${escapeHtml(lang === 'ar' ? arabic : english)}"${selectedTask ? ` data-task="${escapeHtml(selectedTask)}"` : ''}>${escapeHtml(t(key, lang))}</button>`).join('')}</div>`;
 
+  const taskSelect = root.querySelector('#task');
+  const filingDocumentField = root.querySelector('#filing-document-field');
   root.querySelectorAll('.example-question').forEach((button) => {
     button.addEventListener('click', () => {
       root.querySelector('#question').value = button.dataset.question;
+      if (button.dataset.task) taskSelect.value = button.dataset.task;
       root.querySelector('#question').focus();
     });
   });
-  const task = root.querySelector('#task');
-  const documentField = root.querySelector('#filing-document-field');
-  if (documentField) {
-    task.addEventListener('change', () => documentField.classList.toggle('hidden', task.value !== 'filing'));
+  if (filingDocumentField) {
+    taskSelect.addEventListener('change', () => filingDocumentField.classList.toggle('hidden', taskSelect.value !== 'filing'));
   }
   root.querySelector('#ask-form').addEventListener('submit', async (event) => {
     event.preventDefault();
