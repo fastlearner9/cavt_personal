@@ -7,6 +7,7 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
+import app.api.routes.ask as ask_route
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
@@ -33,6 +34,7 @@ from app.models import (
 )
 from app.postgres_seed import seed
 from app.services.document_search import DocumentSearchService
+from app.services.ask_rate_limit import UserRateLimiter
 
 
 pytestmark = [pytest.mark.t3, pytest.mark.security]
@@ -128,6 +130,8 @@ def _drop_postgres_database(database_url: str, database_name: str) -> None:
 
 @pytest.fixture(scope="module")
 def permission_context() -> Iterator[PermissionContext]:
+    original_rate_limiter = ask_route.ask_rate_limiter
+    ask_route.ask_rate_limiter = UserRateLimiter(limit=10_000)
     original_settings = {
         name: getattr(settings, name)
         for name in (
@@ -331,6 +335,7 @@ def permission_context() -> Iterator[PermissionContext]:
                 document_details=document_details,
             )
     finally:
+        ask_route.ask_rate_limiter = original_rate_limiter
         if client_context is not None:
             client_context.close()
         engine.dispose()

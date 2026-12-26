@@ -22,6 +22,7 @@ from app.services.filing_workflow import (
     FilingWorkflowService,
     InvalidFilingSuggestion,
 )
+from app.services.ask_rate_limit import ask_rate_limiter
 
 
 router = APIRouter(prefix="/ask", tags=["ask"])
@@ -38,6 +39,13 @@ def ask(
         get_filing_workflow_service
     ),
 ) -> AskResponse:
+    retry_after = ask_rate_limiter.check(current_user.id)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many ask requests. Please try again shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
     try:
         if request.task == "filing":
             if not any(role.name == "staff" for role in current_user.roles):

@@ -33,6 +33,7 @@ from app.schemas import AskRequest
 from app.services.document_search import DocumentSearchResult
 from app.services.answer_orchestration import AnswerOrchestrationService
 from app.services.answer_context import clear_all_answer_contexts
+from app.services.ask_rate_limit import ask_rate_limiter
 
 
 class StubDocumentSearchService:
@@ -110,6 +111,7 @@ def ask_api(
     ]
 ]:
     clear_all_answer_contexts()
+    ask_rate_limiter.clear()
     monkeypatch.setattr(
         settings,
         "jwt_secret_key",
@@ -150,6 +152,47 @@ def ask_api(
             yield client, factory, search_service, answer_adapter
     finally:
         engine.dispose()
+
+
+def test_ask_rate_limit_is_per_authenticated_user(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.api.routes.ask as ask_route
+    from app.services.ask_rate_limit import UserRateLimiter
+
+    client, factory, _search_service, _answer_adapter = ask_api
+    monkeypatch.setattr(ask_route, "ask_rate_limiter", UserRateLimiter(limit=2))
+    first_user_id = _create_user(factory, "ask-rate-limit-first")
+    second_user_id = _create_user(factory, "ask-rate-limit-second")
+
+    for _ in range(2):
+        response = client.post(
+            "/api/ask",
+            headers=_headers(first_user_id),
+            json=_payload(question="No matching synthetic record?"),
+        )
+        assert response.status_code == 200
+
+    limited = client.post(
+        "/api/ask",
+        headers=_headers(first_user_id),
+        json=_payload(question="No matching synthetic record?"),
+    )
+    assert limited.status_code == 429
+    assert int(limited.headers["retry-after"]) > 0
+
+    other_user = client.post(
+        "/api/ask",
+        headers=_headers(second_user_id),
+        json=_payload(question="No matching synthetic record?"),
+    )
+    assert other_user.status_code == 200
 
 
 def _create_user(factory: sessionmaker[Session], username: str) -> int:
