@@ -9,12 +9,12 @@ counted as passed. The system is not production-ready.
 Command: `make test`
 
 ```text
-847 passed, 1 skipped, 4 warnings in 58.52s
-SKIPPED [1] tests/test_ocr_browser.py:35:
+855 passed, 1 skipped, 4 warnings in 71.64s
+SKIPPED [1] tests/test_ocr_browser.py:36:
 Surya is not installed; licence and weights are unverified
 ```
 
-Result: **passed 847, failed 0, skipped 1**. Warnings were Starlette/httpx
+Result: **passed 855, failed 0, skipped 1**. Warnings were Starlette/httpx
 and test-only short JWT-key deprecations. Gemini was disabled and the model
 environment was offline.
 
