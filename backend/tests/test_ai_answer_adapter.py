@@ -413,7 +413,7 @@ def test_mock_filing_suggestion_uses_fields_from_guide_evidence() -> None:
 
 @pytest.mark.parametrize(
     "state",
-    ["answered", "insufficient", "conflict", "review"],
+    ["answered", "needs_clarification", "insufficient", "conflict", "review"],
 )
 def test_answer_result_accepts_contract_states(state: str) -> None:
     result = AnswerGenerationResult.model_validate(

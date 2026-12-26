@@ -65,6 +65,13 @@ class GeminiAnswerGenerationAdapter:
                 }
                 for claim in payload["claims"]
             ]
+            allowed_evidence_ids = {item.chunk_id for item in evidence}
+            if any(
+                evidence_id not in allowed_evidence_ids
+                for claim in claims
+                for evidence_id in claim["chunk_ids"]
+            ):
+                raise ValueError("Gemini referenced unavailable evidence.")
             result = AnswerGenerationResult.model_validate(
                 {
                     "answer": payload["answer"],

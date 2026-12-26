@@ -30,6 +30,7 @@ from app.services.document_search import (
     SearchService,
 )
 from app.services.answer_evidence import build_answer_evidence
+from app.text_normalization import normalize_arabic
 from app.ai.answer_reranker import (
     RERANKER_CONFLICT_MIN_SCORE,
     RERANKER_MIN_SCORE,
@@ -40,6 +41,32 @@ DOCUMENT_REFERENCE_PATTERN = re.compile(
     r"\b[A-Z][A-Z0-9]{0,15}-\d{1,8}(?:-[A-Z0-9]+)*\b",
     re.IGNORECASE,
 )
+RECORD_ID_PATTERN = re.compile(
+    r"\b[A-Z][A-Z0-9]{1,15}-\d{1,8}(?:-[A-Z0-9]+)*\b",
+    re.IGNORECASE,
+)
+NUMBER_FACT_PATTERN = re.compile(r"(?<!\w)\d+(?:[,.٬٫]\d+)*(?!\w)")
+ARABIC_DIGIT_TRANSLATION = str.maketrans(
+    "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹",
+    "01234567890123456789",
+)
+STATUS_SYNONYMS = {
+    "approved": ("approved", "authorized", "accepted", "معتمد", "معتمدة", "موافق عليه", "موافق عليها"),
+    "draft": ("draft", "provisional", "مسودة"),
+    "pending": ("pending", "awaiting review", "under review", "قيد المراجعة", "بانتظار المراجعة", "معلق", "معلقة"),
+    "superseded": ("superseded", "replaced", "obsolete", "استبدل", "مستبدل", "مستبدلة"),
+    "rejected": ("rejected", "declined", "مرفوض", "مرفوضة"),
+    "closed": ("closed", "resolved", "مغلق", "مغلقة"),
+    "open": ("open", "unresolved", "مفتوح", "مفتوحة"),
+    "current": ("current", "effective", "ساري", "سارية", "نافذ", "نافذة"),
+}
+CLAIM_STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "does", "for",
+    "from", "has", "have", "in", "is", "it", "of", "on", "or", "the",
+    "this", "to", "was", "were", "what", "which", "with", "يتم", "في",
+    "من", "على", "و", "هو", "هي", "ذلك", "هذه", "هذا", "ما", "أي",
+    "عن", "إلى", "أن", "انه", "إنه", "كان", "كانت", "تم", "قد", "لـ",
+}
 RECORD_NUMBER_PATTERN = re.compile(
     r"\b(?:record|document)\s+(?:(?:number|no\.?)\s*)?(\d{1,8})\b"
     r"|(?:السجل|المستند)\s*(?:رقم\s*)?(\d{1,8})",
@@ -160,6 +187,16 @@ class AnswerOrchestrationService:
                     answer=self._not_found_answer(request.locale),
                     started_at=started_at,
                 )
+
+        if not self._requested_fact_is_present(
+            request.question,
+            [item.evidence.quote for item in hydrated],
+        ):
+            return self._empty_response(
+                state="insufficient",
+                answer=self._not_found_answer(request.locale),
+                started_at=started_at,
+            )
 
         evidence = [
             item.evidence.model_copy(deep=True)
@@ -388,6 +425,12 @@ class AnswerOrchestrationService:
             raise InvalidAnswerGenerationOutput(
                 "Conflict output must contain claims from both sides."
             )
+        if result.state == "needs_clarification" and (
+            not result.answer.strip() or result.claims
+        ):
+            raise InvalidAnswerGenerationOutput(
+                "Clarification output must contain a question and no claims."
+            )
         return result
 
     @classmethod
@@ -416,37 +459,168 @@ class AnswerOrchestrationService:
                 update={"answer": cls._not_found_answer(locale)}
             )
 
+        if result.state == "needs_clarification":
+            return result.model_copy(update={"answer": result.answer.strip()})
+
         supported_claims = []
         for claim in result.claims:
             supported_ids = [
                 chunk_id
                 for chunk_id in claim.chunk_ids
-                if cls._normalized_text(claim.text)
-                in cls._normalized_text(
-                    evidence_by_chunk_id[chunk_id].quote
+                if cls._claim_supported(
+                    claim.text,
+                    evidence_by_chunk_id[chunk_id].quote,
                 )
             ]
-            if not supported_ids:
-                raise InvalidAnswerGenerationOutput(
-                    "Every answer claim must appear in an authorized passage."
+            if supported_ids:
+                supported_claims.append(
+                    claim.model_copy(update={"chunk_ids": supported_ids})
                 )
-            supported_claims.append(
-                claim.model_copy(update={"chunk_ids": supported_ids})
+
+        if not supported_claims or (
+            result.state == "conflict" and len(supported_claims) < 2
+        ):
+            return result.model_copy(
+                update={
+                    "state": "insufficient",
+                    "answer": cls._not_found_answer(locale),
+                    "claims": [],
+                    "warnings": [],
+                }
             )
 
         expected_answer = " ".join(
             claim.text.strip()
             for claim in supported_claims
         )
-        if cls._normalized_text(result.answer) != cls._normalized_text(
-            expected_answer
-        ):
-            raise InvalidAnswerGenerationOutput(
-                "The answer must contain only its supported claims."
-            )
         return result.model_copy(
             update={"claims": supported_claims, "answer": expected_answer}
         )
+
+    @classmethod
+    def _claim_supported(cls, claim: str, quote: str) -> bool:
+        normalized_claim = cls._normalized_text(claim)
+        normalized_quote = cls._normalized_text(quote)
+        if not normalized_claim or not normalized_quote:
+            return False
+
+        claim_numbers = cls._number_facts(claim)
+        quote_numbers = cls._number_facts(quote)
+        if not claim_numbers.issubset(quote_numbers):
+            return False
+
+        claim_ids = {
+            value.upper()
+            for value in RECORD_ID_PATTERN.findall(
+                claim.translate(ARABIC_DIGIT_TRANSLATION)
+            )
+        }
+        quote_ids = {
+            value.upper()
+            for value in RECORD_ID_PATTERN.findall(
+                quote.translate(ARABIC_DIGIT_TRANSLATION)
+            )
+        }
+        if not claim_ids.issubset(quote_ids):
+            return False
+
+        if not cls._status_facts(claim).issubset(cls._status_facts(quote)):
+            return False
+
+        claim_has_arabic = bool(re.search(r"[\u0600-\u06ff]", claim))
+        quote_has_arabic = bool(re.search(r"[\u0600-\u06ff]", quote))
+        if claim_has_arabic == quote_has_arabic:
+            claim_tokens = cls._claim_tokens(claim)
+            quote_tokens = cls._claim_tokens(quote)
+            if claim_tokens:
+                overlap = len(claim_tokens & quote_tokens) / len(claim_tokens)
+                if overlap < 0.6:
+                    return False
+        return bool(
+            claim_numbers
+            or claim_ids
+            or cls._status_facts(claim)
+            or cls._claim_tokens(claim)
+        )
+
+    @staticmethod
+    def _number_facts(text: str) -> set[str]:
+        normalized = text.translate(ARABIC_DIGIT_TRANSLATION)
+        values = set()
+        for match in NUMBER_FACT_PATTERN.findall(normalized):
+            value = match.replace(",", "").replace("٬", "").replace("٫", ".")
+            if value.endswith("."):
+                value = value[:-1]
+            if value:
+                values.add(value.lstrip("0") or "0")
+        return values
+
+    @classmethod
+    def _requested_fact_is_present(
+        cls,
+        question: str,
+        quotes: list[str],
+    ) -> bool:
+        normalized_question = cls._normalized_text(question)
+        normalized_quotes = [cls._normalized_text(quote) for quote in quotes]
+
+        requirements = (
+            (
+                ("registration number", "vehicle registration", "license plate", "رقم تسجيل", "لوحة المركبة"),
+                ("registration", "license plate", "plate number", "رقم تسجيل", "لوحة", "رقم ترخيص"),
+            ),
+            (
+                ("confidential classification", "confidentiality class", "secret classification", "تصنيف السرية", "التصنيف السري"),
+                ("confidential", "confidentiality", "classified", "secret", "سرية", "سري", "مصنف"),
+            ),
+            (
+                ("amount", "financial value", "purchase amount", "cost", "price", "قيمة مالية", "مالي", "الحد المالي", "مبلغ", "تكلفة", "سعر"),
+                ("amount", "total", "cost", "price", "value", "usd", "jod", "dinar", "dollar", "$", "دينار", "دولار", "قيمة", "مبلغ", "تكلفة", "سعر"),
+            ),
+            (
+                ("who signed", "who approved", "signatory", "signer", "من وقع", "من وقّع", "الموقع"),
+                ("signed", "signatory", "signer", "signature", "approved by", "authorized by", "وقع", "التوقيع", "الموقع"),
+            ),
+        )
+        for question_cues, evidence_cues in requirements:
+            normalized_question_cues = tuple(
+                cls._normalized_text(cue) for cue in question_cues
+            )
+            normalized_evidence_cues = tuple(
+                cls._normalized_text(cue) for cue in evidence_cues
+            )
+            if any(cue in normalized_question for cue in normalized_question_cues):
+                if not any(
+                    cue in quote
+                    for quote in normalized_quotes
+                    for cue in normalized_evidence_cues
+                ):
+                    return False
+        return True
+
+    @staticmethod
+    def _status_facts(text: str) -> set[str]:
+        normalized = AnswerOrchestrationService._normalized_text(text)
+        statuses = set()
+        for status, synonyms in STATUS_SYNONYMS.items():
+            if any(
+                re.search(
+                    rf"(?<!\w){re.escape(AnswerOrchestrationService._normalized_text(synonym))}(?!\w)",
+                    normalized,
+                )
+                for synonym in synonyms
+            ):
+                statuses.add(status)
+        return statuses
+
+    @staticmethod
+    def _claim_tokens(text: str) -> set[str]:
+        normalized = AnswerOrchestrationService._normalized_text(text)
+        return {
+            token
+            for token in re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
+            if len(token) > 1 and token not in CLAIM_STOPWORDS
+        }
 
     def _citation(
         self,
@@ -513,10 +687,11 @@ class AnswerOrchestrationService:
 
     @staticmethod
     def _normalized_text(text: str) -> str:
+        normalized = normalize_arabic(text.translate(ARABIC_DIGIT_TRANSLATION))
         return re.sub(
             r"\s+",
             " ",
-            unicodedata.normalize("NFC", text),
+            unicodedata.normalize("NFC", normalized),
         ).strip().casefold()
 
     @staticmethod

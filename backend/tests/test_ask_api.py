@@ -742,7 +742,7 @@ def test_ask_maps_multiple_chunk_ids_to_response_local_citations(
     assert body["citations"][0]["version"] == "1"
 
 
-def test_ask_rejects_claim_not_present_in_authorized_citation(
+def test_ask_abstains_when_claim_contains_unsupported_facts(
     ask_api: tuple[
         TestClient,
         sessionmaker[Session],
@@ -779,10 +779,225 @@ def test_ask_rejects_claim_not_present_in_authorized_citation(
         json=_payload(),
     )
 
-    assert response.status_code == 502
-    assert response.json()["detail"] == (
-        "The answer generator returned an invalid result."
+    assert response.status_code == 200
+    assert response.json()["state"] == "insufficient"
+    assert response.json()["citations"] == []
+    assert response.json()["answer"] == (
+        "No verified answer found in your documents."
     )
+
+
+def test_ask_keeps_only_claims_with_supported_numbers_dates_and_statuses(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-fact-check")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P7",
+        title="Synthetic appointment record",
+        quote="The invented appointment is on 2026-01-15 and is approved.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+    answer_adapter.result = {
+        "answer": "Unchecked extra prose. The appointment is on 2026-01-16 and approved.",
+        "state": "answered",
+        "claims": [
+            {
+                "text": "The appointment is on 2026-01-16 and approved.",
+                "chunk_ids": [result.chunk_id],
+            }
+        ],
+        "warnings": [],
+    }
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "insufficient"
+    assert response.json()["citations"] == []
+
+
+def test_ask_builds_displayed_answer_only_from_supported_claims(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-claims-only")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P9",
+        title="Synthetic record",
+        quote="The fictional office is Cedar.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+    answer_adapter.result = {
+        "answer": "Unchecked extra prose. The fictional office is Cedar.",
+        "state": "answered",
+        "claims": [
+            {
+                "text": "The fictional office is Cedar.",
+                "chunk_ids": [result.chunk_id],
+            }
+        ],
+        "warnings": [],
+    }
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == "The fictional office is Cedar."
+
+
+def test_ask_rejects_wrong_record_id_in_generated_claim(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-wrong-generated-id")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P10",
+        title="Synthetic record",
+        quote="Record SYN-005 is approved.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+    answer_adapter.result = {
+        "answer": "Record SYN-006 is approved.",
+        "state": "answered",
+        "claims": [
+            {
+                "text": "Record SYN-006 is approved.",
+                "chunk_ids": [result.chunk_id],
+            }
+        ],
+        "warnings": [],
+    }
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "insufficient"
+    assert response.json()["citations"] == []
+
+
+@pytest.mark.parametrize(
+    ("question", "quote", "expected"),
+    [
+        (
+            "What vehicle registration number appears in the letter?",
+            "A vehicle access permit was requested before 2026-07-15.",
+            False,
+        ),
+        (
+            "What is the exact financial amount?",
+            "Budget approval must be documented before purchase.",
+            False,
+        ),
+        (
+            "What confidential classification is assigned?",
+            "The filing category is Training.",
+            False,
+        ),
+        (
+            "ما الحد المالي الدقيق؟",
+            "يجب توثيق اعتماد الميزانية قبل الشراء.",
+            False,
+        ),
+        (
+            "ما تصنيف السرية المعين لتقرير التدريب؟",
+            "Use category Training and department Programs.",
+            False,
+        ),
+        (
+            "What is the vehicle registration number?",
+            "The vehicle registration number is AB-417.",
+            True,
+        ),
+    ],
+)
+def test_ask_abstains_when_requested_fact_type_is_absent(
+    question: str,
+    quote: str,
+    expected: bool,
+) -> None:
+    assert AnswerOrchestrationService._requested_fact_is_present(
+        question,
+        [quote],
+    ) is expected
+
+
+def test_ask_accepts_arabic_digits_and_status_synonyms_when_supported(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-arabic-facts")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P8",
+        title="موعد اصطناعي",
+        quote="موعد المراجعة 2026-٠١-١٥ والحالة معتمد.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+    answer_adapter.result = {
+        "answer": "موعد المراجعة ٢٠٢٦/٠١/١٥ والحالة معتمدة.",
+        "state": "answered",
+        "claims": [
+            {
+                "text": "موعد المراجعة ٢٠٢٦/٠١/١٥ والحالة معتمدة.",
+                "chunk_ids": [result.chunk_id],
+            }
+        ],
+        "warnings": [],
+    }
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(locale="ar"),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "answered"
+    assert response.json()["answer"] == answer_adapter.result["answer"]
 
 
 def test_ai_supplied_metadata_cannot_override_backend_citations(
