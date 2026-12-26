@@ -178,36 +178,30 @@ def test_gemini_retries_one_503_then_succeeds(monkeypatch) -> None:
     assert len(calls) == 2
 
 
-def test_gemini_honors_retry_after_on_rate_limit(monkeypatch) -> None:
+def test_gemini_falls_back_immediately_and_pauses_after_rate_limit(monkeypatch) -> None:
     adapter = GeminiAnswerGenerationAdapter(api_key="test-key", model="gemini-test")
     calls = []
-    delays = []
+
+    GeminiAnswerGenerationAdapter._cooldowns.clear()
 
     def fake_post(*args, **kwargs):
         calls.append(1)
         request = httpx.Request("POST", "https://generativelanguage.googleapis.com")
-        if len(calls) == 1:
-            return httpx.Response(
-                429,
-                request=request,
-                headers={"Retry-After": "7"},
-            )
-        return httpx.Response(
-            200,
-            request=request,
-            json={"candidates": [{"content": {"parts": [{"text": (
-                '{"status":"answered","answer":"Approved.","claims":['
-                '{"text":"Approved.","evidence_ids":[7]}]}'
-            )}]}}]},
-        )
+        return httpx.Response(429, request=request, headers={"Retry-After": "7"})
 
     monkeypatch.setattr(httpx.Client, "post", fake_post)
-    monkeypatch.setattr("app.ai.answer_gemini.time.sleep", delays.append)
-    result = adapter.compose("search", "What?", "en", [_evidence(7, "Approved.")])
+    monkeypatch.setattr("app.ai.answer_gemini.time.sleep", lambda _seconds: pytest.fail("429 must not sleep"))
+    fallback = FallbackAnswerGenerationAdapter(adapter)
+    result = fallback.compose("search", "What?", "en", [_evidence(7, "Approved.")])
 
     assert result.answer == "Approved."
-    assert len(calls) == 2
-    assert delays == [7.0]
+    assert result.answer_adapter == "extractive"
+    assert result.fallback_reason == "Gemini rate limited; provider calls are paused."
+    assert len(calls) == 1
+    second = fallback.compose("search", "What?", "en", [_evidence(7, "Approved.")])
+    assert second.answer_adapter == "extractive"
+    assert len(calls) == 1
+    GeminiAnswerGenerationAdapter._cooldowns.clear()
 
 
 def test_gemini_timeout_is_reported_without_provider_body(monkeypatch) -> None:

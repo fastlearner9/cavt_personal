@@ -1,5 +1,6 @@
 import json
 import time
+from threading import Lock
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -22,6 +23,9 @@ GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
 class GeminiAnswerGenerationAdapter:
     """Gemini-backed answer composition with backend-owned grounding validation."""
+
+    _cooldowns: dict[str, float] = {}
+    _cooldown_lock = Lock()
 
     def __init__(
         self,
@@ -136,6 +140,13 @@ class GeminiAnswerGenerationAdapter:
                 "thinkingConfig": {"thinkingLevel": "low"},
             },
         }
+        now = time.monotonic()
+        with self._cooldown_lock:
+            pause_until = self._cooldowns.get(self._model, 0.0)
+        if pause_until > now:
+            raise AnswerGenerationError(
+                "Gemini rate limited; provider calls are paused."
+            )
         response = None
         for attempt in range(2):
             try:
@@ -156,6 +167,13 @@ class GeminiAnswerGenerationAdapter:
             transient = response.status_code == 429 or response.status_code >= 500
             if not transient:
                 break
+            if response.status_code == 429:
+                retry_after = self._retry_after_seconds(response)
+                with self._cooldown_lock:
+                    self._cooldowns[self._model] = time.monotonic() + retry_after
+                raise AnswerGenerationError(
+                    "Gemini rate limited; provider calls are paused."
+                )
             if attempt == 0:
                 retry_after = self._retry_after_seconds(response)
                 if retry_after > 60:
