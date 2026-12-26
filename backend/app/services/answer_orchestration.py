@@ -338,7 +338,11 @@ class AnswerOrchestrationService:
             for claim in raw_result.claims:
                 for chunk_id in claim.chunk_ids:
                     selected = evidence_by_chunk_id.get(chunk_id)
-                    if selected is not None and selected.metadata is not None:
+                    if (
+                        selected is not None
+                        and selected.metadata is not None
+                        and self._claim_supported(claim.text, selected.quote)
+                    ):
                         cited_record_ids.add(selected.metadata.id)
             missing_records = [
                 item

@@ -644,6 +644,7 @@ def test_partner_summary_expands_to_authorized_dated_records(
             claims=[
                 {"text": "The agreement was signed on 2026-04-04.", "chunk_ids": [agreement.chunk_id]},
                 {"text": "The minutes confirmed the review window on 2026-04-18.", "chunk_ids": [minutes.chunk_id]},
+                {"text": "Correspondence dated 2027-05-15 assigned Operations.", "chunk_ids": [correspondence.chunk_id]},
             ],
             warnings=[],
             answer_adapter="gemini",
