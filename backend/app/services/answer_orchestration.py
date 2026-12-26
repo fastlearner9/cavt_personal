@@ -40,6 +40,17 @@ DOCUMENT_REFERENCE_PATTERN = re.compile(
     r"\b[A-Z][A-Z0-9]{0,15}-\d{1,8}(?:-[A-Z0-9]+)*\b",
     re.IGNORECASE,
 )
+RECORD_NUMBER_PATTERN = re.compile(
+    r"\b(?:record|document)\s+(?:(?:number|no\.?)\s*)?(\d{1,8})\b"
+    r"|(?:السجل|المستند)\s*(?:رقم\s*)?(\d{1,8})",
+    re.IGNORECASE,
+)
+TRAILING_NUMBER_PATTERN = re.compile(r"(\d+)$")
+REFERENCE_NUMBER_PATTERN = re.compile(
+    r"\b(?:reference|ref\.?)\s*(?:(?:number|no\.?)\s*)?[:#-]?\s*(\d{1,8})\b"
+    r"|(?:الرقم المرجعي|رقم مرجعي)\s*[:#-]?\s*(\d{1,8})",
+    re.IGNORECASE,
+)
 
 
 class InvalidAnswerGenerationOutput(RuntimeError):
@@ -116,6 +127,34 @@ class AnswerOrchestrationService:
                 if value
             }
             if not explicit_references.issubset(available_references):
+                return self._empty_response(
+                    state="insufficient",
+                    answer=self._not_found_answer(request.locale),
+                    started_at=started_at,
+                )
+
+        requested_record_numbers = {
+            str(int(match.group(1) or match.group(2)))
+            for match in RECORD_NUMBER_PATTERN.finditer(request.question)
+        }
+        if requested_record_numbers:
+            available_record_numbers = set()
+            for item in hydrated:
+                metadata = item.evidence.metadata
+                if metadata is None or metadata.id is None:
+                    metadata_values = ()
+                else:
+                    metadata_values = (metadata.id, metadata.reference or "")
+                for value in metadata_values:
+                    match = TRAILING_NUMBER_PATTERN.search(value)
+                    if match:
+                        available_record_numbers.add(str(int(match.group(1))))
+                for match in REFERENCE_NUMBER_PATTERN.finditer(
+                    item.evidence.quote
+                ):
+                    number = match.group(1) or match.group(2)
+                    available_record_numbers.add(str(int(number)))
+            if not requested_record_numbers.issubset(available_record_numbers):
                 return self._empty_response(
                     state="insufficient",
                     answer=self._not_found_answer(request.locale),

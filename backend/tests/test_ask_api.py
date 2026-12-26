@@ -486,6 +486,44 @@ def test_ask_returns_insufficient_without_calling_adapter_for_empty_search(
     assert answer_adapter.calls == []
 
 
+def test_ask_abstains_when_requested_record_number_is_not_in_authorized_evidence(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "record-number-reader")
+    search_service.results = [
+        _create_document(
+            factory,
+            owner_id=user_id,
+            source_record_id="SYN-003",
+            title="Synthetic training completion report",
+            quote="Synthetic training completion report.",
+            grant_user_id=user_id,
+        )
+    ]
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(
+            question="Show me Synthetic training report record 107.",
+        ),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "insufficient"
+    assert response.json()["answer"] == (
+        "No verified answer found in your documents."
+    )
+    assert response.json()["citations"] == []
+    assert answer_adapter.calls == []
+
+
 def test_unauthorized_search_results_never_reach_answer_adapter(
     ask_api: tuple[
         TestClient,
@@ -814,6 +852,37 @@ def test_ask_rejects_ai_references_outside_retrieved_evidence(
     assert response.json() == {
         "detail": "The answer generator returned an invalid result."
     }
+
+
+def test_record_number_guard_accepts_reference_number_in_authorized_text(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, _answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-reference-number")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P6",
+        title="Facilities correspondence",
+        quote="Reference 135. Owner is the security team.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(question="Who owns record number 135?"),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "answered"
+    assert response.json()["citations"][0]["document_id"] == "P6"
 
 
 def test_ask_rejects_malformed_ai_output(
