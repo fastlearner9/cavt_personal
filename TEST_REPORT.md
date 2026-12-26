@@ -185,7 +185,7 @@ Sample: [page 2 image](./backend/eval/ocr_sample.png). Ground truth:
 ## Environment and remaining checks
 
 - Python 3.14.4; PostgreSQL 18; pgvector extension 1.0.0.
-- 120 synthetic documents, 120 chunks, 15 restricted; no live DIWAN or shared
+- 125 synthetic documents, 125 chunks, 15 restricted; no live DIWAN or shared
   folder connector.
 - Host probe: Ryzen 7 7435HS, 16 logical CPUs, 7,412,428 kB RAM, RTX 2050
   with 4,096 MiB. OCR host: Tesseract 5.5.0 with `ara`, `eng`, and `osd`.
