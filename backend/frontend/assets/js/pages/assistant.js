@@ -21,7 +21,7 @@ function answerHtml(result, lang, requestedLocale) {
   const title = t(stateKey, lang);
   const citations = (result.citations || []).map((citation) => citationCard(citation, lang)).join('');
   const actualEvidenceLanguage = result.citations?.find((citation) => citation.language)?.language;
-  const languageMismatch = requestedLocale !== 'auto'
+  const languageMismatch = result.answer_adapter === 'extractive'
     && actualEvidenceLanguage
     && actualEvidenceLanguage !== requestedLocale;
   const warnings = (result.warnings || []).map((warning) => `<p class="hint">${escapeHtml(warning.message)}</p>`).join('');
@@ -40,9 +40,9 @@ function answerHtml(result, lang, requestedLocale) {
   const preview = result.preview ? `<section class="card card-pad"><h2 class="card-title">${escapeHtml(t('page.filing', lang))}</h2><dl class="metadata-grid">${Object.entries(result.preview).map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(Array.isArray(value) ? value.join(', ') : value)}</dd></div>`).join('')}</dl><p class="hint">${escapeHtml(t('note.previewOnly', lang))}</p></section>` : '';
   return `<section class="answer-card answer-${escapeHtml(result.state)}">
     <div class="answer-heading"><h2>${escapeHtml(title)}</h2>${fallback}${result.elapsed_ms !== null && result.elapsed_ms !== undefined ? `<span class="hint">${escapeHtml(t('label.responseTime', lang))}: ${escapeHtml(result.elapsed_ms)} ms</span>` : ''}</div>
+    ${languageMismatch ? `<p class="language-mismatch-note hint">${escapeHtml(t('note.noTranslation', lang))}</p><p class="source-excerpt-label">${escapeHtml(t('label.sourceText', lang))}</p>` : ''}
     ${result.state === 'insufficient' ? `<div class="no-answer-state">${escapeHtml(result.answer)}</div>` : `<div class="answer-text" dir="auto">${answerLines}</div>`}
     ${clarification}
-    ${languageMismatch ? `<p class="language-mismatch-note hint">${escapeHtml(t('note.noTranslation', lang))}</p>` : ''}
     ${warnings}
     ${result.citations?.length ? `<h3>${escapeHtml(t('label.citations', lang))}</h3><div class="citation-list">${citations}</div>` : emptyState(t('empty.evidence', lang))}
     ${preview}
@@ -97,7 +97,7 @@ export default async function render(root, { profile, lang }) {
       output.innerHTML = `<p class="hint" role="status">${escapeHtml(t('loading', lang) || 'Loading…')}</p>`;
       try {
         const result = await post('/ask', askBody);
-        output.innerHTML = answerHtml(result, lang, selectedLocale);
+        output.innerHTML = answerHtml(result, lang, locale);
         output.querySelectorAll('.clarification-choice').forEach((button) => {
           button.addEventListener('click', () => sendAsk({ ...body, document_id: Number(button.dataset.documentId) }));
         });

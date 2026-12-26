@@ -74,7 +74,8 @@ def generate() -> list[dict]:
     records[117]["body"] = (
         "SYNTHETIC approved filing guide. Training reports belong in "
         "/Demo/Training/Reports. Use category Training, department Programs, "
-        "owner Records lead, and tag training-report."
+        "owner Records lead, and tag training-report. A reviewer must approve "
+        "the filing preview before any filing action; the source record is unchanged."
     )
 
     records[0]["status"] = "approved"
@@ -207,11 +208,12 @@ def generate() -> list[dict]:
             else "superseded"
         )
         if record["language"] == "ar":
+            arabic_digits = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
             record["title"] = f"{topic_ar} {index}"
             record["body"] = (
                 f"سجل اصطناعي {index} يتعلق بـ{topic_ar}. الرقم المرجعي {serial}. "
                 f"المسؤول هو فريق {department}. تم تحديث الحالة في "
-                f"{2026 + index % 3}-٠{1 + index % 9}-١٥."
+                f"{2026 + index % 3:04d}-{1 + index % 9:02d}-15.".translate(arabic_digits)
             )
         else:
             record["title"] = f"Synthetic {topic_en.lower()} record {index}"

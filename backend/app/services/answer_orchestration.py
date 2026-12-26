@@ -290,6 +290,8 @@ class AnswerOrchestrationService:
             evidence_by_chunk_id,
             request.locale,
         )
+        if request.locale == "ar" and result.answer_adapter == "extractive":
+            result = self._format_arabic_answer_dates(result)
         clarification_options = (
             self._clarification_options(evidence, hydrated)
             if result.state == "needs_clarification"
@@ -634,6 +636,25 @@ class AnswerOrchestrationService:
             or cls._status_facts(claim)
             or cls._claim_tokens(claim)
         )
+
+    @staticmethod
+    def _format_arabic_answer_dates(
+        result: AnswerGenerationResult,
+    ) -> AnswerGenerationResult:
+        date_pattern = re.compile(r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)")
+        arabic_digits = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+
+        def format_text(value: str) -> str:
+            def replace(match: re.Match[str]) -> str:
+                year, month, day = match.groups()
+                return f"{year}-{int(month):02d}-{int(day):02d}".translate(arabic_digits)
+            return date_pattern.sub(replace, value)
+
+        claims = [claim.model_copy(update={"text": format_text(claim.text)}) for claim in result.claims]
+        return result.model_copy(update={
+            "claims": claims,
+            "answer": " ".join(claim.text for claim in claims) if claims else result.answer,
+        })
 
     @staticmethod
     def _number_facts(text: str) -> set[str]:

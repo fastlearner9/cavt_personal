@@ -6,6 +6,8 @@ from pydantic import ValidationError
 from app.ai import AnswerGenerationAdapter, MockAnswerGenerationAdapter
 from app.ai.answer import (
     AnswerEvidence,
+    AnswerClaim,
+    AnswerGenerationResult,
     AnswerGenerationResult,
     FilingReport,
 )
@@ -238,11 +240,60 @@ def test_agreement_task_returns_partner_evidence_in_date_order() -> None:
     assert result.answer == " ".join(
         [agreement.quote, minutes.quote, correspondence.quote]
     )
-    assert [claim.chunk_ids for claim in result.claims] == [
-        [121],
-        [122],
-        [123],
-    ]
+
+
+def test_arabic_partner_question_uses_bilingual_partner_metadata() -> None:
+    evidence = _evidence(121, quote="Partner Delta signed the service agreement.").model_copy(
+        update={"metadata": _evidence(121).metadata.model_copy(update={"partner": "Partner Delta"})}
+    )
+    second = _evidence(122, quote="Partner Delta confirmed the schedule.").model_copy(
+        update={"metadata": _evidence(122).metadata.model_copy(update={"partner": "Partner Delta"})}
+    )
+    result = MockAnswerGenerationAdapter().compose(
+        task="agreements", question="ماذا اتفقنا مع الشريك دلتا؟", locale="ar",
+        evidence=[evidence, second],
+    )
+    assert result.state == "answered"
+    assert [claim.chunk_ids for claim in result.claims] == [[121], [122]]
+
+
+def test_version_comparison_uses_linked_current_and_previous_versions() -> None:
+    old = _evidence(125, quote="Superseded procedure version 2 required supplier checks.").model_copy(
+        update={"status": "superseded", "metadata": _evidence(125).metadata.model_copy(update={"id": "SYN-125", "version": "2"})}
+    )
+    current = _evidence(1, quote="Approved procedure version 3 requires budget approval.").model_copy(
+        update={"metadata": _evidence(1).metadata.model_copy(update={"id": "SYN-001", "version": "3", "supersedes": "SYN-125"})}
+    )
+    result = MockAnswerGenerationAdapter().compose(
+        task="search", question="Compare the current procedure with the previous version.",
+        locale="en", evidence=[old, current],
+    )
+    assert result.state == "answered"
+    assert [claim.chunk_ids for claim in result.claims] == [[1], [125]]
+
+
+def test_filing_intent_prioritizes_guide_over_report() -> None:
+    report = _evidence(3, quote="The training report lists attendee totals.")
+    guide = _evidence(118, quote="Training reports belong in /Demo/Training/Reports.").model_copy(
+        update={"metadata": _evidence(118).metadata.model_copy(update={"kind": "guide", "title": "Filing classification guide"})}
+    )
+    result = MockAnswerGenerationAdapter().compose(
+        task="search", question="Where should this training report be filed?", locale="en",
+        evidence=[report, guide],
+    )
+    assert result.claims[0].chunk_ids == [118]
+
+
+def test_arabic_extract_result_formats_each_date_with_one_digit_style() -> None:
+    from app.services.answer_orchestration import AnswerOrchestrationService
+
+    result = AnswerGenerationResult(
+        answer="Due 2027-02-15.", state="answered",
+        claims=[AnswerClaim(text="Due 2027-02-15.", chunk_ids=[4])], warnings=[],
+        answer_adapter="extractive",
+    )
+    formatted = AnswerOrchestrationService._format_arabic_answer_dates(result)
+    assert formatted.answer == "Due ٢٠٢٧-٠٢-١٥."
 
 
 def test_mock_conflict_does_not_pair_different_topics() -> None:

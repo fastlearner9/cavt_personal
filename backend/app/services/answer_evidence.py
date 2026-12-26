@@ -32,5 +32,10 @@ def build_answer_evidence(
             due_date=document.due_date,
             closed_by=document.closed_by,
             partner=document.partner,
+            supersedes=(
+                document.supersedes_document.source_record_id
+                if document.supersedes_document is not None
+                else None
+            ),
         ),
     )
