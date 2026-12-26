@@ -683,9 +683,9 @@ def test_partner_summary_expands_to_authorized_dated_records(
 
 def test_agreement_summary_dates_use_one_iso_style_in_arabic() -> None:
     result = AnswerGenerationResult(
-        answer="في 18 أبريل 2026، أكد الطرفان ذلك. وفي ٢٠٢٦-٠٤-٠٤ بدأ الاتفاق.",
+        answer="في 18 أبريل 2026، أكد الطرفان ذلك لعام 2026. وفي ٢٠٢٦-٠٤-٠٤ بدأ الاتفاق.",
         state="answered",
-        claims=[AnswerClaim(text="في 18 أبريل 2026، أكد الطرفان ذلك.", chunk_ids=[18]),
+        claims=[AnswerClaim(text="في 18 أبريل 2026، أكد الطرفان ذلك لعام 2026.", chunk_ids=[18]),
                 AnswerClaim(text="وفي ٢٠٢٦-٠٤-٠٤ بدأ الاتفاق.", chunk_ids=[19])],
         warnings=[],
         answer_adapter="gemini",
@@ -695,7 +695,7 @@ def test_agreement_summary_dates_use_one_iso_style_in_arabic() -> None:
         result, "ar"
     )
 
-    assert normalized.claims[0].text == "في ٢٠٢٦-٠٤-١٨، أكد الطرفان ذلك."
+    assert normalized.claims[0].text == "في ٢٠٢٦-٠٤-١٨، أكد الطرفان ذلك لعام ٢٠٢٦."
     assert normalized.claims[1].text == "وفي ٢٠٢٦-٠٤-٠٤ بدأ الاتفاق."
 
 

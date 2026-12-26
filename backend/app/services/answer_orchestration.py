@@ -978,7 +978,14 @@ class AnswerOrchestrationService:
                     else iso_date
                 )
 
-            return iso_pattern.sub(normalize_iso, normalized)
+            normalized = iso_pattern.sub(normalize_iso, normalized)
+            if locale == "ar":
+                normalized = re.sub(
+                    r"(?<!\d)(\d{4})(?!\d)",
+                    lambda match: match.group(1).translate(arabic_digits),
+                    normalized,
+                )
+            return normalized
 
         claims = [
             claim.model_copy(update={"text": normalize(claim.text)})
