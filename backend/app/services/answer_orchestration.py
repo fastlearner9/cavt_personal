@@ -318,10 +318,16 @@ class AnswerOrchestrationService:
             request.locale,
             generation_evidence,
         )
+        result = self._validate_output(raw_result)
+        result = self._validate_grounded_output(
+            result,
+            evidence_by_chunk_id,
+            request.locale,
+        )
         if (
             request.task == "agreements"
-            and raw_result.answer_adapter == "gemini"
-            and raw_result.state == "answered"
+            and result.answer_adapter == "gemini"
+            and result.state == "answered"
         ):
             record_evidence: dict[str, AnswerEvidence] = {}
             for item in generation_evidence:
@@ -330,45 +336,57 @@ class AnswerOrchestrationService:
                     "agreement", "meeting_minutes", "correspondence"
                 }:
                     continue
-                partner = metadata.partner
-                if partner and partner.casefold() not in effective_question.casefold():
-                    continue
                 record_evidence.setdefault(metadata.id or str(item.document_id), item)
-            cited_record_ids: set[str | None] = set()
-            for claim in raw_result.claims:
+            supported_record_ids: set[str | None] = set()
+            for claim in result.claims:
                 for chunk_id in claim.chunk_ids:
                     selected = evidence_by_chunk_id.get(chunk_id)
-                    if (
-                        selected is not None
-                        and selected.metadata is not None
-                        and self._claim_supported(claim.text, selected.quote)
-                    ):
-                        cited_record_ids.add(selected.metadata.id)
+                    if selected is not None and selected.metadata is not None:
+                        supported_record_ids.add(selected.metadata.id)
             missing_records = [
                 item
                 for record_id, item in record_evidence.items()
-                if record_id not in cited_record_ids
+                if record_id not in supported_record_ids
             ]
             if missing_records:
-                completion = self._answer_adapter.compose(
-                    "search",
-                    (
-                        "Summarize the supplied authorized record in one concise "
-                        "dated sentence. State its date and main point, and cite "
-                        "the supplied evidence."
-                    ),
-                    request.locale,
-                    missing_records,
+                completion = self._validate_output(
+                    self._answer_adapter.compose(
+                        "search",
+                        (
+                            "Summarize the supplied authorized record in one "
+                            "concise dated sentence. State its date and main "
+                            "point, and cite the supplied evidence."
+                        ),
+                        request.locale,
+                        missing_records,
+                    )
                 )
-                if completion.answer_adapter == "gemini" and completion.claims:
-                    raw_result = raw_result.model_copy(
+                completion = self._validate_grounded_output(
+                    completion,
+                    evidence_by_chunk_id,
+                    request.locale,
+                )
+                completion_record_ids = {
+                    evidence_by_chunk_id[chunk_id].metadata.id
+                    for claim in completion.claims
+                    for chunk_id in claim.chunk_ids
+                    if chunk_id in evidence_by_chunk_id
+                    and evidence_by_chunk_id[chunk_id].metadata is not None
+                }
+                if completion.answer_adapter == "gemini" and completion_record_ids:
+                    result = result.model_copy(
                         update={
-                            "answer": f"{raw_result.answer} {completion.answer}",
-                            "claims": [*raw_result.claims, *completion.claims],
+                            "answer": f"{result.answer} {completion.answer}",
+                            "claims": [*result.claims, *completion.claims],
                         }
                     )
+                    result = self._validate_grounded_output(
+                        result,
+                        evidence_by_chunk_id,
+                        request.locale,
+                    )
                 else:
-                    raw_result = raw_result.model_copy(
+                    result = result.model_copy(
                         update={
                             "fallback_reason": (
                                 completion.fallback_reason
@@ -376,12 +394,6 @@ class AnswerOrchestrationService:
                             )
                         }
                     )
-        result = self._validate_output(raw_result)
-        result = self._validate_grounded_output(
-            result,
-            evidence_by_chunk_id,
-            request.locale,
-        )
         if request.locale == "ar":
             result = self._format_arabic_answer_dates(result)
             if (
