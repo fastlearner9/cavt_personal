@@ -1,0 +1,102 @@
+/* CAVT — design tokens */
+
+:root {
+  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-ar: 'IBM Plex Sans Arabic', 'Inter Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-doc: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif;
+  --font-ui: var(--font-sans);
+
+  /* Surfaces */
+  --bg: #f5f6fa;
+  --bg-2: #eef0f5;
+  --surface: #ffffff;
+  --surface-2: #f8f9fc;
+  --surface-3: #f1f3f8;
+
+  /* Ink */
+  --ink: #0b1222;
+  --ink-2: #2e3a51;
+  --muted: #5b677d;
+  --faint: #8893a7;
+
+  /* Lines */
+  --line: #e5e8f0;
+  --line-strong: #d1d7e3;
+
+  /* Sidebar (deep warm ink) */
+  --navy-950: #070405;
+  --navy-900: #0a0607;
+  --navy-850: #0e0809;
+  --navy-800: #160e10;
+  --navy-700: #22161a;
+  --navy-text: #d8cccd;
+  --navy-muted: #9c8b8d;
+  --navy-faint: #6f5e61;
+  --navy-line: rgba(255, 255, 255, 0.07);
+
+  /* Brand — CAVT crimson (official logo #AB121B) */
+  --brand-700: #840c13;
+  --brand-600: #ab121b;
+  --brand-500: #c21a24;
+  --brand-400: #d94b54;
+  --brand-300: #f0a6ab;
+  --brand-50: #fdf1f1;
+  --brand-100: #fae1e2;
+  --brand-border: #f0c1c4;
+
+  /* Status */
+  --green-700: #0a684a;
+  --green-600: #0d8960;
+  --green-500: #12a36b;
+  --green-50: #e8f6ef;
+  --green-border: #b7e2d0;
+
+  --amber-700: #8f4708;
+  --amber-600: #b45309;
+  --amber-500: #e09b1a;
+  --amber-50: #fef4e4;
+  --amber-100: #fdebc8;
+  --amber-border: #f2d29a;
+
+  --red-700: #a51f16;
+  --red-600: #c4321f;
+  --red-500: #e0442e;
+  --red-50: #fdeeec;
+  --red-border: #f4c3bc;
+
+  --violet-700: #5b2bb8;
+  --violet-50: #f3efff;
+  --violet-border: #d9cdfb;
+
+  /* Radii — tighter, more precise */
+  --radius-xs: 5px;
+  --radius-sm: 7px;
+  --radius-md: 9px;
+  --radius-lg: 11px;
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+  --radius-pill: 999px;
+
+  /* Elevation — quiet, layered */
+  --shadow-xs: 0 1px 2px rgba(11, 18, 34, 0.04);
+  --shadow-sm: 0 1px 2px rgba(11, 18, 34, 0.04), 0 2px 6px rgba(11, 18, 34, 0.03);
+  --shadow-md: 0 8px 20px -8px rgba(11, 18, 34, 0.14), 0 2px 6px -2px rgba(11, 18, 34, 0.05);
+  --shadow-lg: 0 24px 48px -18px rgba(11, 18, 34, 0.3), 0 6px 14px -6px rgba(11, 18, 34, 0.08);
+  --shadow-pop: 0 16px 40px -12px rgba(11, 18, 34, 0.24), 0 2px 8px rgba(11, 18, 34, 0.06);
+
+  /* Layout */
+  --sidebar-w: 256px;
+  --sidebar-wc: 76px;
+  --topbar-h: 62px;
+  --page-max: 1360px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --focus-ring: 0 0 0 3px rgba(171, 18, 27, 0.26);
+}
+
+html[lang='ar'] {
+  --font-ui: var(--font-ar);
+}

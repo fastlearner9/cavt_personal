@@ -87,6 +87,7 @@ input::placeholder, textarea::placeholder { color: #a4afbf; }
 .workspace-bar strong { font-size: 13px; }
 .role-badge { width: fit-content; padding: 3px 7px; border-radius: 20px; color: #53658a; background: #edf2fb; font-size: 9px; font-weight: 700; }
 .workspace-actions { display: flex; gap: 8px; }
+.workspace-nav { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 2px 15px; }
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(285px, .85fr); gap: 16px; align-items: start; }
 .ask-panel { padding: 24px; }
 .upload-panel { margin-top: 20px; padding-top: 14px; border-top: 1px solid #edf0f5; color: #526484; font-size: 11px; }

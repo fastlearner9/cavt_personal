@@ -99,7 +99,15 @@
   };
   const state = {
     token: sessionStorage.getItem(tokenKey),
-    locale: "en",
+    locale: (() => {
+      try {
+        return JSON.parse(localStorage.getItem("cavt-ui-locale") || "{}").lang === "ar"
+          ? "ar"
+          : "en";
+      } catch {
+        return "en";
+      }
+    })(),
     roles: [],
     documents: [],
     pendingPreviews: [],
@@ -266,6 +274,12 @@
     elements.workspaceRole.textContent = roles.length
       ? roles.map((role) => roleLabels[role]?.[state.locale] || role).join(" · ")
       : (state.locale === "ar" ? "الدور غير متاح" : "Role unavailable");
+    const canFile = roles.includes("staff");
+    document
+      .querySelector('.workspace-nav a[href="/filing.html"]')
+      ?.classList.toggle("hidden", !canFile);
+    const filingOption = byId("task").querySelector('option[value="filing"]');
+    if (filingOption) filingOption.hidden = !canFile;
     elements.auditPanel.classList.toggle(
       "hidden",
       !state.roles.includes("reviewer"),
@@ -734,6 +748,7 @@
   byId("sign-out").addEventListener("click", clearSession);
   elements.language.addEventListener("click", () => {
     state.locale = state.locale === "en" ? "ar" : "en";
+    localStorage.setItem("cavt-ui-locale", JSON.stringify({ lang: state.locale }));
     applyLanguage();
   });
 

@@ -131,6 +131,110 @@ async def run(
         if await page.locator("#locale").input_value() != "auto":
             raise AssertionError("Answer language did not default to Auto.")
 
+        await page.goto(f"{base_url}/dashboard.html", wait_until="networkidle")
+        await page.locator("#page-body[data-page='dashboard']").wait_for()
+        await page.locator(".stat-card").first.wait_for()
+        if "cavt-staff" not in await page.locator(".sb-user").inner_text():
+            raise AssertionError("The merged workspace did not show the signed-in user.")
+        if await page.locator('.nav-item[href="/inbox.html"]').count():
+            raise AssertionError("Staff navigation exposed the reviewer inbox.")
+
+        await page.locator('.nav-item[href="/documents.html"]').click()
+        await page.wait_for_url("**/documents.html")
+        await page.locator("#document-search").wait_for()
+        await page.locator("#document-query").fill("procurement")
+        async with page.expect_response(
+            lambda response: response.url.endswith("/api/search")
+        ) as merged_search_event:
+            await page.locator("#document-search button[type='submit']").click()
+        merged_search_payload = await (await merged_search_event.value).json()
+        if not merged_search_payload["results"]:
+            raise AssertionError("The merged document page returned no live search results.")
+        if await page.locator("#search-results .search-passage").count() == 0:
+            raise AssertionError("The merged document page did not display retrieved passages.")
+
+        await page.locator('.nav-item[href="/assistant.html"]').click()
+        await page.wait_for_url("**/assistant.html")
+        await page.locator("#ask-form").wait_for()
+        if await page.locator("#answer-locale").input_value() != "auto":
+            raise AssertionError("Merged assistant answer language did not default to Auto.")
+        await page.locator("#question").fill(
+            "Which procurement procedure is currently approved?"
+        )
+        async with page.expect_response(
+            lambda response: response.url.endswith("/api/ask")
+        ) as merged_ask_event:
+            await page.locator("#ask-form button[type='submit']").click()
+        merged_ask_payload = await (await merged_ask_event.value).json()
+        await page.locator("#answer-output .citation").first.wait_for()
+        if (
+            merged_ask_payload["state"] != "answered"
+            or not any(
+                item["document_id"] == "SYN-001"
+                for item in merged_ask_payload["citations"]
+            )
+        ):
+            raise AssertionError("Merged assistant did not return the live procurement citation.")
+        merged_citation = page.locator(".citation").filter(has_text="SYN-001").first
+        for metadata in ("DIWAN", "Approved", "Version", "Date"):
+            if metadata not in await merged_citation.inner_text():
+                raise AssertionError(
+                    f"Merged citation omitted required metadata: {metadata}."
+                )
+        if await merged_citation.locator("mark").count() == 0:
+            raise AssertionError("Merged citation passage was not highlighted.")
+        if await merged_citation.locator(".previous-version-link").count() == 0:
+            raise AssertionError("Merged citation omitted readable previous versions.")
+
+        await page.locator("#locale-toggle").click()
+        await page.wait_for_load_state("networkidle")
+        if (
+            await page.locator("html").get_attribute("dir") != "rtl"
+            or await page.locator("html").get_attribute("lang") != "ar"
+        ):
+            raise AssertionError("Merged workspace did not apply Arabic RTL mode.")
+        await page.locator("#question").fill(
+            "ما إجراء المشتريات المعتمد حاليًا؟"
+        )
+        async with page.expect_request(
+            lambda request: request.url.endswith("/api/ask")
+        ) as merged_arabic_request, page.expect_response(
+            lambda response: response.url.endswith("/api/ask")
+        ) as merged_arabic_event:
+            await page.locator("#ask-form button[type='submit']").click()
+        if (await merged_arabic_request.value).post_data_json["locale"] != "ar":
+            raise AssertionError("Merged assistant did not auto-detect Arabic.")
+        merged_arabic_payload = await (await merged_arabic_event.value).json()
+        if not any(
+            item["document_id"] == "SYN-001"
+            for item in merged_arabic_payload["citations"]
+        ):
+            raise AssertionError("Merged Arabic answer omitted its authorized citation.")
+        merged_arabic_date = page.locator(".citation-date[dir='ltr']").first
+        await merged_arabic_date.wait_for()
+        merged_date_style = await merged_arabic_date.evaluate(
+            "(element) => ({ direction: getComputedStyle(element).direction, "
+            "unicodeBidi: getComputedStyle(element).unicodeBidi })"
+        )
+        if merged_date_style != {"direction": "ltr", "unicodeBidi": "isolate"}:
+            raise AssertionError("Merged citation date was not isolated left-to-right.")
+        await page.locator("#locale-toggle").click()
+        await page.wait_for_load_state("networkidle")
+
+        await page.locator('.nav-item[href="/followups.html"]').click()
+        await page.wait_for_url("**/followups.html")
+        await page.locator("#page-body .page-title").wait_for()
+        if (
+            await page.locator(".followup-card").count() == 0
+            and await page.locator(".empty").count() == 0
+        ):
+            raise AssertionError("Merged follow-ups page did not render API data or an empty state.")
+        await page.goto(f"{base_url}/inbox.html", wait_until="networkidle")
+        await page.locator(".alert-danger").wait_for()
+        if await page.locator(".review-item").count():
+            raise AssertionError("Staff could read reviewer preview details in the merged UI.")
+        await page.goto(base_url, wait_until="networkidle")
+
         staff_scope = await _search_scoped_to_library(
             page,
             "Which approved procedure governs procurement?",
@@ -478,6 +582,15 @@ async def run(
         await page.wait_for_function(
             "() => document.querySelector('#review-count').textContent === '2'"
         )
+        await page.goto(f"{base_url}/inbox.html", wait_until="networkidle")
+        await page.locator(".review-item").first.wait_for()
+        await page.locator(".review-item").first.click()
+        await page.locator("#preview-detail-panel").wait_for()
+        if await page.locator("#preview-detail-panel .citation").count() == 0:
+            raise AssertionError("Merged reviewer inbox omitted preview evidence.")
+        await page.goto(f"{base_url}/audit.html", wait_until="networkidle")
+        await page.locator("#audit-filter").wait_for()
+        await page.goto(base_url, wait_until="networkidle")
         reviewer_scope = await _search_scoped_to_library(
             page,
             "Which approved procedure governs procurement?",
@@ -572,6 +685,16 @@ async def run(
     return {
         "title": title,
         "api_status": api_status,
+        "merged_frontend": {
+            "dashboard_and_role": "passed",
+            "live_document_search_results": len(merged_search_payload["results"]),
+            "assistant_citations": len(merged_ask_payload["citations"]),
+            "highlighted_citations_and_previous_versions": "passed",
+            "arabic_rtl_and_date_direction": "passed",
+            "followups_page": "passed",
+            "staff_reviewer_scope": "passed",
+            "reviewer_inbox_and_audit": "passed",
+        },
         "login": "passed",
         "t1_retrieval": "passed",
         "t2_grounding": "passed",
