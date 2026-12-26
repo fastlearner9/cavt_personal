@@ -381,6 +381,11 @@ class AnswerOrchestrationService:
             )
         if request.locale == "ar":
             result = self._format_arabic_answer_dates(result)
+            result = self._validate_grounded_output(
+                result,
+                evidence_by_chunk_id,
+                request.locale,
+            )
             if (
                 result.answer_adapter == "extractive"
                 and result.state in {"answered", "conflict"}
