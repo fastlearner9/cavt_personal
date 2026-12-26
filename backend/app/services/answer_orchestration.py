@@ -179,6 +179,8 @@ class AnswerOrchestrationService:
                 item for item in hydrated
                 if item.document.id == active_context.document_id
             ]
+        if request.task == "agreements" and hydrated:
+            hydrated = self._expand_authorized_partner_evidence(user_id, hydrated)
         if not hydrated:
             if is_follow_up:
                 clear_answer_context(user_id)
@@ -497,6 +499,47 @@ class AnswerOrchestrationService:
             fallback_reason=result.fallback_reason,
             clarification_options=clarification_options,
         )
+
+    def _expand_authorized_partner_evidence(
+        self,
+        user_id: int,
+        hydrated: list[HydratedEvidence],
+    ) -> list[HydratedEvidence]:
+        partner_names = {
+            item.document.partner
+            for item in hydrated
+            if item.document.partner
+        }
+        if not partner_names:
+            return hydrated
+        existing_chunk_ids = {item.evidence.chunk_id for item in hydrated}
+        rows = self._session.execute(
+            select(Document, Chunk, DocumentPage)
+            .join(Chunk, Chunk.document_id == Document.id)
+            .outerjoin(
+                DocumentPage,
+                (DocumentPage.document_id == Chunk.document_id)
+                & (DocumentPage.page_number == Chunk.page_number),
+            )
+            .where(
+                Document.partner.in_(partner_names),
+                document_access_condition(user_id, "read"),
+            )
+            .order_by(Document.date, Document.id, Chunk.page_number, Chunk.chunk_index)
+        ).all()
+        expanded = list(hydrated)
+        for document, chunk, page in rows:
+            if chunk.id in existing_chunk_ids or not chunk.original_text.strip():
+                continue
+            existing_chunk_ids.add(chunk.id)
+            expanded.append(
+                HydratedEvidence(
+                    chunk=chunk,
+                    document=document,
+                    evidence=build_answer_evidence(chunk, document, page),
+                )
+            )
+        return expanded
 
     def _ask_followups(
         self,

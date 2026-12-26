@@ -579,6 +579,65 @@ def test_generation_context_limits_only_non_summary_evidence(
     assert len(answer_adapter.calls[0]["evidence"]) == expected_count
 
 
+def test_partner_summary_expands_to_authorized_dated_records(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "partner-summary-reader")
+    agreement = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="SYN-121",
+        title="Partner Delta agreement",
+        quote="Agreement dated 2026-04-04: Partner Delta agreed to quarterly summaries.",
+        grant_user_id=user_id,
+        kind="agreement",
+    )
+    minutes = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="SYN-122",
+        title="Partner Delta minutes",
+        quote="Minutes dated 2026-04-18: both parties confirmed the review window.",
+        grant_user_id=user_id,
+        kind="meeting_minutes",
+    )
+    correspondence = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="SYN-123",
+        title="Partner Delta correspondence",
+        quote="Correspondence dated 2026-04-22: Partner Delta confirmed the calendar.",
+        grant_user_id=user_id,
+        kind="correspondence",
+    )
+    with factory.begin() as session:
+        for result in (agreement, minutes, correspondence):
+            document = session.get(Document, result.document_id)
+            assert document is not None
+            document.partner = "Partner Delta"
+    search_service.results = [agreement]
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(
+            task="agreements",
+            question="What was agreed with Partner Delta?",
+        ),
+    )
+
+    assert response.status_code == 200
+    assert {item.document_id for item in answer_adapter.calls[0]["evidence"]} == {
+        "SYN-121", "SYN-122", "SYN-123"
+    }
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [("task", "unsupported"), ("locale", "fr")],
