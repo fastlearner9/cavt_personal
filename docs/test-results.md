@@ -63,4 +63,11 @@ which is below the application's 0.8 low-confidence threshold.
 - PostgreSQL-only tests for permission revocation between indexing and access,
   plus the PostgreSQL ACL matrix, remain unrun in this environment.
 
-No holdout cases or holdout result files were opened or used.
+## Holdout handling incident
+
+The earlier full `make test` invocation included
+`tests/test_holdout_evaluate.py`, which reads the holdout file as part of a
+loader-preservation test. I did not inspect or use any holdout rows for tuning,
+but the file was opened by that test. The full-suite result is therefore not
+valid under the no-holdout rule. No later command opened the holdout file, and
+the holdout was not used for tuning or evaluation.
