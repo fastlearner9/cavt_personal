@@ -9,6 +9,28 @@ this environment: extractive tuning strict pass 59/70, citation correctness
 26/38, false answers 0, false refusals 3, leakage 0. They are not a result for
 the commits in this branch.
 
+## P1 regression investigation
+
+The recorded pre-fix tuning examples were: current-procedure cases JDG003 and
+JDG005 cited superseded `SYN-125`; Arabic comparison JDG006 cited unrelated
+`SYN-043` and `SYN-091`; filing cases JDG021 and JDG022 cited `SYN-003`; and an
+Arabic request could display the English source sentence “No reply document has
+been linked.” These are tuning examples from the prior run, not new measurements.
+
+| Symptom | Cause in history | General fix |
+|---|---|---|
+| Old procedure outranked current | `a5b1d3f` added an E5 ordering path that returned before any lineage-aware latest-version choice; `b25e414` only prefers status for near-tied cross-encoder scores | Carry the DB `supersedes` link into authorized evidence and select its current approved successor for current-version intent |
+| Comparison paired unrelated records | `1c809ee` changed conflict pairing to draft/superseded candidates using shared-topic tokens; it did not require a stored version relationship or include the current approved version | Compare only linked current/previous versions and cite both |
+| Filing guide lost to a report | `334226f` added the guide and also retained a synthetic training report with overlapping filing text; retrieval had no general approved-guide intent priority | Rank authorized guide evidence for filing intent; include the required reviewer step in the guide |
+| Arabic output looked English | `344bdb9` passed the raw locale selection (`auto`) to the display mismatch check even after detecting the question locale; extractive claims remain source excerpts | Pass resolved locale and render a localized fallback notice plus an explicit source-text label |
+| Mixed-digit Arabic dates | `34149e6` generated Arabic dates with mixed digit alphabets | Normalize whole date tokens to one digit style in Arabic answers and fixtures |
+
+The `aa708ae` commit was not the source of these regressions; it changed
+follow-up detection and evaluation pacing. The fixes are in `8a94007`.
+End-to-end after outputs and a question-by-question new tuning comparison are
+still blocked by the unavailable PostgreSQL service and evaluator guard, so no
+post-fix output is asserted here.
+
 ## Changes verified in this workspace
 
 | Commit | Scope | Command | Result |
