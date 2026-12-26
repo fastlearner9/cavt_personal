@@ -672,12 +672,24 @@ def test_postgres_acl_matrix_has_no_restricted_record_leaks(
         response = context.client.get("/api/followups", headers=headers)
         assert response.status_code == 200
         listed_ids = {item["document_id"] for item in response.json()}
-        assert (document_id in listed_ids) is allowed, (
+        with context.session_factory() as session:
+            document = session.get(Document, document_id)
+            assert document is not None
+            eligible = (
+                document.reply_required is True
+                and document.replied_by_id is None
+                and document.kind == "correspondence"
+                and document.ingestion_status in {None, "success"}
+            )
+        should_be_listed = allowed and eligible
+        assert (document_id in listed_ids) is should_be_listed, (
             username,
             record_id,
             surface,
+            allowed,
+            eligible,
         )
-        if not allowed:
+        if not should_be_listed:
             _assert_no_restricted_details(response.text, context, record_id)
         return
 
