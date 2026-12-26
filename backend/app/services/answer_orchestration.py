@@ -11,6 +11,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.ai.answer import (
+    AnswerClaim,
     AnswerEvidence,
     AnswerGenerationAdapter,
     AnswerGenerationResult,
@@ -326,8 +327,8 @@ class AnswerOrchestrationService:
         )
         if (
             request.task == "agreements"
-            and result.answer_adapter == "gemini"
-            and result.state == "answered"
+            and raw_result.answer_adapter == "gemini"
+            and raw_result.state == "answered"
         ):
             record_evidence: dict[str, AnswerEvidence] = {}
             for item in generation_evidence:
@@ -349,67 +350,35 @@ class AnswerOrchestrationService:
                 if record_id not in supported_record_ids
             ]
             if missing_records:
-                completion_question = " ".join(
-                    (
-                        "Summarize the supplied authorized record in one concise "
-                        "dated sentence. State its date and main point, and cite "
-                        "the supplied evidence."
-                        if item.metadata is None
-                        else (
-                            f"Summarize the {item.metadata.kind or 'document'} "
-                            f"dated {item.date.isoformat() if item.date else 'in the record'} "
-                            "in one concise sentence. State its main confirmation "
-                            "or action and cite its evidence."
-                        )
-                    )
-                    for item in missing_records
-                )
-                completion = self._validate_output(
-                    self._answer_adapter.compose(
-                        "search",
-                        completion_question,
-                        request.locale,
-                        missing_records,
-                    )
-                )
-                completion = self._prefix_supported_record_dates(
-                    completion,
-                    evidence_by_chunk_id,
-                    request.locale,
-                )
-                completion = self._validate_grounded_output(
-                    completion,
-                    evidence_by_chunk_id,
-                    request.locale,
-                )
-                completion_record_ids = {
-                    evidence_by_chunk_id[chunk_id].metadata.id
-                    for claim in completion.claims
-                    for chunk_id in claim.chunk_ids
-                    if chunk_id in evidence_by_chunk_id
-                    and evidence_by_chunk_id[chunk_id].metadata is not None
-                }
-                if completion.answer_adapter == "gemini" and completion_record_ids:
-                    result = result.model_copy(
-                        update={
-                            "answer": f"{result.answer} {completion.answer}",
-                            "claims": [*result.claims, *completion.claims],
-                        }
-                    )
-                    result = self._validate_grounded_output(
-                        result,
-                        evidence_by_chunk_id,
-                        request.locale,
-                    )
-                else:
-                    result = result.model_copy(
-                        update={
-                            "fallback_reason": (
-                                completion.fallback_reason
-                                or "summary completion did not return generated claims"
+                source_claims = []
+                for item in missing_records:
+                    if self._claim_supported(item.quote, item.quote):
+                        source_claims.append(
+                            AnswerClaim(
+                                text=item.quote.strip(),
+                                chunk_ids=[item.chunk_id],
                             )
-                        }
-                    )
+                        )
+                result = result.model_copy(
+                    update={
+                        "state": "answered" if source_claims else result.state,
+                        "claims": [*result.claims, *source_claims],
+                    }
+                )
+            result = self._prefix_supported_record_dates(
+                result,
+                evidence_by_chunk_id,
+                request.locale,
+            )
+            result = self._normalize_agreement_claim_dates(
+                result,
+                request.locale,
+            )
+            result = self._validate_grounded_output(
+                result,
+                evidence_by_chunk_id,
+                request.locale,
+            )
         if request.locale == "ar":
             result = self._format_arabic_answer_dates(result)
             if (
@@ -915,6 +884,7 @@ class AnswerOrchestrationService:
                 if cls._claim_supported(
                     claim.text,
                     evidence_by_chunk_id[chunk_id].quote,
+                    metadata_date=evidence_by_chunk_id[chunk_id].date,
                 )
             ]
             if supported_ids:
@@ -943,6 +913,88 @@ class AnswerOrchestrationService:
             update={"claims": supported_claims, "answer": expected_answer}
         )
 
+    @staticmethod
+    def _normalize_agreement_claim_dates(
+        result: AnswerGenerationResult,
+        locale: str,
+    ) -> AnswerGenerationResult:
+        month_numbers = {
+            "january": 1, "jan": 1, "يناير": 1,
+            "february": 2, "feb": 2, "فبراير": 2,
+            "march": 3, "mar": 3, "مارس": 3,
+            "april": 4, "apr": 4, "أبريل": 4, "ابريل": 4,
+            "may": 5, "مايو": 5,
+            "june": 6, "jun": 6, "يونيو": 6,
+            "july": 7, "jul": 7, "يوليو": 7,
+            "august": 8, "aug": 8, "أغسطس": 8, "اغسطس": 8,
+            "september": 9, "sep": 9, "سبتمبر": 9,
+            "october": 10, "oct": 10, "أكتوبر": 10, "اكتوبر": 10,
+            "november": 11, "nov": 11, "نوفمبر": 11,
+            "december": 12, "dec": 12, "ديسمبر": 12,
+        }
+        month_pattern = "|".join(
+            sorted(
+                (re.escape(name) for name in month_numbers),
+                key=len,
+                reverse=True,
+            )
+        )
+        date_pattern = re.compile(
+            rf"(?<!\w)(?:(?P<day_first>\d{{1,2}})\s+(?P<month_first>{month_pattern})"
+            rf"\s+(?P<year_first>\d{{4}})|(?P<month_second>{month_pattern})\s+"
+            rf"(?P<day_second>\d{{1,2}}),?\s+(?P<year_second>\d{{4}}))(?!\d)",
+            re.IGNORECASE,
+        )
+        iso_pattern = re.compile(
+            r"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)"
+        )
+        arabic_digits = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+
+        def normalize(text: str) -> str:
+            ascii_text = text.translate(ARABIC_DIGIT_TRANSLATION)
+
+            def replace(match: re.Match[str]) -> str:
+                day = int(match.group("day_first") or match.group("day_second"))
+                month_name = (
+                    match.group("month_first") or match.group("month_second")
+                ).casefold()
+                year = int(match.group("year_first") or match.group("year_second"))
+                month = month_numbers[month_name]
+                iso_date = f"{year:04d}-{month:02d}-{day:02d}"
+                return (
+                    iso_date.translate(arabic_digits)
+                    if locale == "ar"
+                    else iso_date
+                )
+
+            normalized = date_pattern.sub(replace, ascii_text)
+
+            def normalize_iso(match: re.Match[str]) -> str:
+                year, month, day = (int(part) for part in match.groups())
+                iso_date = f"{year:04d}-{month:02d}-{day:02d}"
+                return (
+                    iso_date.translate(arabic_digits)
+                    if locale == "ar"
+                    else iso_date
+                )
+
+            return iso_pattern.sub(normalize_iso, normalized)
+
+        claims = [
+            claim.model_copy(update={"text": normalize(claim.text)})
+            for claim in result.claims
+        ]
+        return result.model_copy(
+            update={
+                "claims": claims,
+                "answer": (
+                    " ".join(claim.text for claim in claims)
+                    if claims
+                    else result.answer
+                ),
+            }
+        )
+
     @classmethod
     def _prefix_supported_record_dates(
         cls,
@@ -950,34 +1002,44 @@ class AnswerOrchestrationService:
         evidence_by_chunk_id: dict[int, AnswerEvidence],
         locale: str,
     ) -> AnswerGenerationResult:
-        """Add verified record dates to generated summary claims that omit them."""
-        updated_claims = []
+        dated_claims = []
         for claim in result.claims:
-            text = claim.text.strip()
-            if cls._number_facts(text):
-                updated_claims.append(claim)
-                continue
+            updated_claim = claim
+            claim_numbers = cls._number_facts(claim.text)
             for chunk_id in claim.chunk_ids:
                 evidence = evidence_by_chunk_id.get(chunk_id)
-                record_date = evidence.date if evidence is not None else None
-                if record_date is None:
+                if evidence is None or evidence.date is None:
                     continue
-                date_text = record_date.isoformat()
-                date_facts = cls._number_facts(date_text)
-                if not date_facts.issubset(cls._number_facts(evidence.quote)):
+                date_text = evidence.date.isoformat()
+                date_numbers = cls._number_facts(date_text)
+                if date_numbers.issubset(claim_numbers):
                     continue
                 prefix = (
                     f"بتاريخ {date_text}، "
                     if locale == "ar"
                     else f"Dated {date_text}, "
                 )
-                claim = claim.model_copy(update={"text": prefix + text})
-                break
-            updated_claims.append(claim)
-        return result.model_copy(update={"claims": updated_claims})
+                prefixed = updated_claim.model_copy(
+                    update={"text": prefix + updated_claim.text.strip()}
+                )
+                if cls._claim_supported(
+                    prefixed.text,
+                    evidence.quote,
+                    metadata_date=evidence.date,
+                ):
+                    updated_claim = prefixed
+                    claim_numbers = cls._number_facts(updated_claim.text)
+            dated_claims.append(updated_claim)
+        return result.model_copy(update={"claims": dated_claims})
 
     @classmethod
-    def _claim_supported(cls, claim: str, quote: str) -> bool:
+    def _claim_supported(
+        cls,
+        claim: str,
+        quote: str,
+        *,
+        metadata_date: date | None = None,
+    ) -> bool:
         normalized_claim = cls._normalized_text(claim)
         normalized_quote = cls._normalized_text(quote)
         if not normalized_claim or not normalized_quote:
@@ -985,7 +1047,12 @@ class AnswerOrchestrationService:
 
         claim_numbers = cls._number_facts(claim)
         quote_numbers = cls._number_facts(quote)
-        if not claim_numbers.issubset(quote_numbers):
+        verified_metadata_numbers = (
+            cls._number_facts(metadata_date.isoformat())
+            if metadata_date is not None
+            else set()
+        )
+        if not claim_numbers.issubset(quote_numbers | verified_metadata_numbers):
             return False
 
         claim_ids = {
@@ -1009,7 +1076,17 @@ class AnswerOrchestrationService:
         claim_has_arabic = bool(re.search(r"[\u0600-\u06ff]", claim))
         quote_has_arabic = bool(re.search(r"[\u0600-\u06ff]", quote))
         if claim_has_arabic == quote_has_arabic:
-            claim_tokens = cls._claim_tokens(claim)
+            lexical_claim = claim
+            if metadata_date is not None:
+                lexical_claim = re.sub(
+                    r"^(?:dated\s+\d{4}-\d{2}-\d{2},\s*|بتاريخ\s*"
+                    r"\d{4}-\d{2}-\d{2}،\s*)",
+                    "",
+                    claim.translate(ARABIC_DIGIT_TRANSLATION),
+                    count=1,
+                    flags=re.IGNORECASE,
+                )
+            claim_tokens = cls._claim_tokens(lexical_claim)
             quote_tokens = cls._claim_tokens(quote)
             if claim_tokens:
                 overlap = len(claim_tokens & quote_tokens) / len(claim_tokens)

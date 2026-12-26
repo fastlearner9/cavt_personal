@@ -300,13 +300,13 @@ class GeminiAnswerGenerationAdapter:
             request_payload["required_summary_records"] = required_records
             request_payload["summary_requirements"] = (
                 "Write 3 to 5 concise dated sentences in chronological order. "
+                "Use ISO YYYY-MM-DD for every date, including dates in Arabic. "
                 "When the evidence contains an agreement, meeting minutes, and "
                 "correspondence, include one distinct sentence about each of "
                 "those records, using their dates and citing each record. Include "
                 "one sentence and its evidence_id for every row in "
-                "required_summary_records. Give "
-                "each factual sentence its own claim. Do not omit a supplied "
-                "record type."
+                "required_summary_records. Give each factual sentence its own "
+                "claim. Do not omit a supplied record type."
             )
         return json.dumps(request_payload, ensure_ascii=False)
 
@@ -376,8 +376,9 @@ class GeminiAnswerGenerationAdapter:
             "latest record, identify its name, approval status, and version first "
             "when the evidence supplies them, then state the relevant requirement. "
             "For agreement summaries, use 3 to 5 concise dated sentences, one "
-            "grounded claim per sentence, in chronological order; cover each "
-            "supplied agreement, minutes, and correspondence record. State plainly "
+            "grounded claim per sentence, in chronological order; use ISO "
+            "YYYY-MM-DD for dates in every language; cover each supplied "
+            "agreement, minutes, and correspondence record. State plainly "
             "when the evidence does not say the requested "
             "fact. If records conflict or one supersedes another, explain which is "
             "current and cite each relevant claim. Reply in the question language; "

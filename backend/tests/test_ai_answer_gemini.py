@@ -126,6 +126,7 @@ def test_agreement_prompt_requests_dated_summaries_and_supplies_record_metadata(
     )
 
     assert "3 to 5 concise dated sentences" in prompt["summary_requirements"]
+    assert "ISO YYYY-MM-DD" in prompt["summary_requirements"]
     assert prompt["evidence"][0]["record"]["id"] == "SYN-121"
     assert prompt["evidence"][0]["status"] == "approved"
     assert prompt["required_summary_records"] == [

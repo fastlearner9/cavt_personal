@@ -658,16 +658,6 @@ def test_partner_summary_expands_to_authorized_dated_records(
             answer_adapter="gemini",
             answer_model="gemini-test",
         ),
-        AnswerGenerationResult(
-            answer="On 2026-04-22, correspondence confirmed the calendar.",
-            state="answered",
-            claims=[
-                {"text": "On 2026-04-22, correspondence confirmed the calendar.", "chunk_ids": [correspondence.chunk_id]}
-            ],
-            warnings=[],
-            answer_adapter="gemini",
-            answer_model="gemini-test",
-        ),
     ]
 
     response = client.post(
@@ -686,62 +676,68 @@ def test_partner_summary_expands_to_authorized_dated_records(
     assert {item["document_id"] for item in response.json()["citations"]} == {
         "SYN-121", "SYN-122", "SYN-123"
     }
-    assert response.json()["answer"].count("2026-") == 3
-    assert "correspondence dated 2026-04-22" in answer_adapter.calls[1]["question"]
+    assert len(answer_adapter.calls) == 1
+    assert "Correspondence dated 2026-04-22: Partner Delta confirmed the calendar." in response.json()["answer"]
+    assert "2027-05-15" not in response.json()["answer"]
 
 
-@pytest.mark.parametrize(
-    ("locale", "claim", "expected"),
-    [
-        (
-            "en",
-            "Partner Delta confirmed the calendar.",
-            "Dated 2026-04-22, Partner Delta confirmed the calendar.",
-        ),
-        (
-            "ar",
-            "أكدت Partner Delta التقويم.",
-            "بتاريخ 2026-04-22، أكدت Partner Delta التقويم.",
-        ),
-    ],
-)
-def test_summary_completion_prefixes_only_quote_supported_record_date(
-    locale: str,
-    claim: str,
-    expected: str,
-) -> None:
-    evidence = AnswerEvidence(
-        chunk_id=17,
-        document_id="SYN-123",
-        page=1,
-        quote="Correspondence dated 2026-04-22: Partner Delta confirmed the calendar.",
-        weak_ocr=False,
-        date=date(2026, 4, 22),
-    )
+def test_agreement_summary_dates_use_one_iso_style_in_arabic() -> None:
     result = AnswerGenerationResult(
-        answer=claim,
+        answer="في 18 أبريل 2026، أكد الطرفان ذلك. وفي ٢٠٢٦-٠٤-٠٤ بدأ الاتفاق.",
         state="answered",
-        claims=[AnswerClaim(text=claim, chunk_ids=[17])],
+        claims=[AnswerClaim(text="في 18 أبريل 2026، أكد الطرفان ذلك.", chunk_ids=[18]),
+                AnswerClaim(text="وفي ٢٠٢٦-٠٤-٠٤ بدأ الاتفاق.", chunk_ids=[19])],
         warnings=[],
         answer_adapter="gemini",
     )
 
-    completed = AnswerOrchestrationService._prefix_supported_record_dates(
-        result, {17: evidence}, locale
+    normalized = AnswerOrchestrationService._normalize_agreement_claim_dates(
+        result, "ar"
     )
 
-    assert completed.claims[0].text == expected
-    assert AnswerOrchestrationService._claim_supported(
-        completed.claims[0].text, evidence.quote
+    assert normalized.claims[0].text == "في ٢٠٢٦-٠٤-١٨، أكد الطرفان ذلك."
+    assert normalized.claims[1].text == "وفي ٢٠٢٦-٠٤-٠٤ بدأ الاتفاق."
+
+
+def test_agreement_summary_dates_use_iso_style_in_english() -> None:
+    result = AnswerGenerationResult(
+        answer="The minutes dated 18 April 2026 confirmed the schedule.",
+        state="answered",
+        claims=[
+            AnswerClaim(
+                text="The minutes dated 18 April 2026 confirmed the schedule.",
+                chunk_ids=[20],
+            )
+        ],
+        warnings=[],
+        answer_adapter="gemini",
+    )
+
+    normalized = AnswerOrchestrationService._normalize_agreement_claim_dates(
+        result, "en"
+    )
+
+    assert normalized.claims[0].text == (
+        "The minutes dated 2026-04-18 confirmed the schedule."
     )
 
 
-def test_summary_completion_does_not_add_date_missing_from_cited_quote() -> None:
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("en", "Dated 2026-04-22, Partner Delta confirmed the calendar."),
+        ("ar", "بتاريخ 2026-04-22، Partner Delta confirmed the calendar."),
+    ],
+)
+def test_agreement_claim_gets_only_a_quote_supported_record_date(
+    locale: str,
+    expected: str,
+) -> None:
     evidence = AnswerEvidence(
-        chunk_id=18,
-        document_id="SYN-124",
+        chunk_id=21,
+        document_id="SYN-123",
         page=1,
-        quote="Partner Delta confirmed the calendar.",
+        quote="Correspondence dated 2026-04-22: Partner Delta confirmed the calendar.",
         weak_ocr=False,
         date=date(2026, 4, 22),
     )
@@ -750,18 +746,57 @@ def test_summary_completion_does_not_add_date_missing_from_cited_quote() -> None
         state="answered",
         claims=[
             AnswerClaim(
-                text="Partner Delta confirmed the calendar.", chunk_ids=[18]
+                text="Partner Delta confirmed the calendar.", chunk_ids=[21]
             )
         ],
         warnings=[],
         answer_adapter="gemini",
     )
 
-    completed = AnswerOrchestrationService._prefix_supported_record_dates(
-        result, {18: evidence}, "en"
+    dated = AnswerOrchestrationService._prefix_supported_record_dates(
+        result, {21: evidence}, locale
     )
 
-    assert completed.claims[0].text == "Partner Delta confirmed the calendar."
+    assert dated.claims[0].text == expected
+    assert AnswerOrchestrationService._claim_supported(
+        dated.claims[0].text, evidence.quote
+    )
+
+
+def test_agreement_claim_uses_server_date_when_quote_omits_it() -> None:
+    evidence = AnswerEvidence(
+        chunk_id=22,
+        document_id="SYN-124",
+        page=1,
+        quote="Partner Delta confirmed the calendar.",
+        weak_ocr=False,
+        date=date(2026, 4, 22),
+    )
+    result = AnswerGenerationResult(
+        answer=evidence.quote,
+        state="answered",
+        claims=[AnswerClaim(text=evidence.quote, chunk_ids=[22])],
+        warnings=[],
+        answer_adapter="gemini",
+    )
+
+    dated = AnswerOrchestrationService._prefix_supported_record_dates(
+        result, {22: evidence}, "en"
+    )
+
+    assert dated.claims[0].text == (
+        "Dated 2026-04-22, Partner Delta confirmed the calendar."
+    )
+    assert AnswerOrchestrationService._claim_supported(
+        dated.claims[0].text,
+        evidence.quote,
+        metadata_date=evidence.date,
+    )
+    assert not AnswerOrchestrationService._claim_supported(
+        "Dated 2026-04-22, record number 99 confirmed the calendar.",
+        evidence.quote,
+        metadata_date=evidence.date,
+    )
 
 
 @pytest.mark.parametrize(
