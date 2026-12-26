@@ -116,6 +116,7 @@ def test_arabic_normalization_unifies_common_forms_and_digits() -> None:
     normalized = normalize_arabic("المُشْتَرَيَاتِــة ١٢٣")
     assert normalized == "المشترياته 123"
 
+
 def test_arabic_search_aliases_cover_bilingual_domain_terms() -> None:
     assert "training reports" in arabic_search_aliases(
         "ما المجلد المحدد لتقارير التدريب؟"
@@ -134,6 +135,16 @@ def test_arabic_reranker_aliases_add_general_contrast_vocabulary() -> None:
     )
 
     assert {"compare", "record", "procurement", "draft", "decision", "superseded"} <= set(aliases)
+
+
+def test_backend_docker_context_excludes_private_and_evaluation_files() -> None:
+    dockerignore = (Path(__file__).resolve().parents[1] / ".dockerignore").read_text()
+
+    assert ".env" in dockerignore.splitlines()
+    assert ".env.*" in dockerignore.splitlines()
+    assert "eval/" in dockerignore.splitlines()
+    assert "tests/" in dockerignore.splitlines()
+
 
 def test_local_docx_ingestion_is_offline_and_successful() -> None:
     with tempfile.TemporaryDirectory() as directory:

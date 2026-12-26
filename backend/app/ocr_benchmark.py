@@ -100,6 +100,46 @@ def _run_tesseract(path: Path) -> tuple[str, float]:
     elapsed = time.perf_counter() - started
     if result.returncode != 0:
         raise RuntimeError(f"Tesseract failed: {result.stderr.strip()}")
+    if not result.stdout.strip():
+        image = Image.open(path).convert("L")
+        bounds = ImageOps.invert(image).getbbox()
+        if bounds is not None:
+            margin = max(10, int(image.width * 0.03))
+            cropped = image.crop(
+                (
+                    max(0, bounds[0] - margin),
+                    max(0, bounds[1] - margin),
+                    min(image.width, bounds[2] + margin),
+                    min(image.height, bounds[3] + margin),
+                )
+            )
+            fallback_path = path.with_name(f"{path.stem}-line.png")
+            cropped.save(fallback_path, dpi=(DPI, DPI))
+            fallback_started = time.perf_counter()
+            fallback = subprocess.run(
+                [
+                    "tesseract",
+                    str(fallback_path),
+                    "stdout",
+                    "-l",
+                    "ara+eng",
+                    "--psm",
+                    "13",
+                    "--dpi",
+                    str(DPI),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            elapsed += time.perf_counter() - fallback_started
+            if fallback.returncode != 0:
+                raise RuntimeError(
+                    f"Tesseract single-line fallback failed: "
+                    f"{fallback.stderr.strip()}"
+                )
+            result = fallback
     return result.stdout, elapsed
 
 
@@ -115,6 +155,7 @@ def run(sample_image_path: Path | None = None) -> dict:
         "low_quality": {"characters": 0, "errors": 0, "seconds": []},
     }
     sample_raw_output = ""
+    empty_pages = []
     sample_image_path.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory() as directory:
@@ -135,6 +176,8 @@ def run(sample_image_path: Path | None = None) -> dict:
             raw_output, elapsed = _run_tesseract(processed_path)
             if page_number == SAMPLE_PAGE:
                 sample_raw_output = raw_output.strip()
+            if not raw_output.strip():
+                empty_pages.append(page_number)
             expected = _normalize_for_cer(truth)
             recognized = _normalize_for_cer(raw_output)
             group = metrics[quality]
@@ -162,6 +205,7 @@ def run(sample_image_path: Path | None = None) -> dict:
     ordered_seconds = sorted(all_seconds)
     return {
         "pages": len(GROUND_TRUTH),
+        "empty_pages": empty_pages,
         "dpi": DPI,
         "languages": ["ara", "eng"],
         "rendering": "Pillow RAQM with logical Unicode text and direction=rtl",

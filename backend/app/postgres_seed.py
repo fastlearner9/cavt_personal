@@ -5,7 +5,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.ai.search_e5 import MultilingualE5QueryEmbeddingAdapter
-from app.config import settings
+from app.config import require_demo_password, settings
 from app.database import get_engine
 from app.models import (
     Chunk,
@@ -24,6 +24,7 @@ from app.text_normalization import normalize_arabic
 def seed() -> dict:
     if settings.demo_mode:
         raise RuntimeError("PostgreSQL seed refuses DEMO_MODE=true.")
+    demo_password = require_demo_password()
     engine = get_engine()
     records = generate()
     logical_document_ids = {
@@ -93,7 +94,7 @@ def seed() -> dict:
         if staff is None:
             staff = User(
                 username="cavt-staff",
-                password_hash=hash_password("1234"),
+                password_hash=hash_password(demo_password),
                 is_active=True,
             )
             staff.roles.append(staff_role)
@@ -101,7 +102,7 @@ def seed() -> dict:
         if staff_two is None:
             staff_two = User(
                 username="cavt-staff-two",
-                password_hash=hash_password("1234"),
+                password_hash=hash_password(demo_password),
                 is_active=True,
             )
             staff_two.roles.append(staff_role)
@@ -109,7 +110,7 @@ def seed() -> dict:
         if reviewer is None:
             reviewer = User(
                 username="cavt-reviewer",
-                password_hash=hash_password("1234"),
+                password_hash=hash_password(demo_password),
                 is_active=True,
             )
             reviewer.roles.append(reviewer_role)
@@ -117,12 +118,14 @@ def seed() -> dict:
         if load_observer is None:
             load_observer = User(
                 username="cavt-load-observer",
-                password_hash=hash_password("1234"),
+                password_hash=hash_password(demo_password),
                 full_name="Synthetic Load Observer",
                 is_active=True,
             )
             session.add(load_observer)
         session.flush()
+        for user in (staff, staff_two, reviewer, load_observer):
+            user.password_hash = hash_password(demo_password)
 
         for user, role in (
             (staff, staff_role),

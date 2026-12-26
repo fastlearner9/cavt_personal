@@ -6,6 +6,8 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import require_demo_password
+
 from app.config import settings
 from app.database import get_engine
 from app.evaluate import build_questions
@@ -17,7 +19,7 @@ from app.services.local_demo_search import LocalDemoSearchService
 def _login(client: httpx.Client, username: str) -> str:
     response = client.post(
         "/api/auth/login",
-        json={"username": username, "password": "1234"},
+        json={"username": username, "password": require_demo_password()},
     )
     response.raise_for_status()
     return response.json()["access_token"]

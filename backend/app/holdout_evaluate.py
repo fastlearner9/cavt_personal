@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import document_access_condition
+from app.config import require_demo_password
 from app.database import get_engine
 from app.models import Document, DocumentPage, User
 
@@ -90,7 +91,7 @@ def audit_holdout_references(questions: list[dict[str, Any]]) -> dict[str, Any]:
 def _login(client: httpx.Client, username: str) -> str:
     response = client.post(
         "/api/auth/login",
-        json={"username": username, "password": "1234"},
+        json={"username": username, "password": require_demo_password()},
     )
     response.raise_for_status()
     return response.json()["access_token"]

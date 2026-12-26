@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import async_playwright
 from sqlalchemy.orm import Session
 
-from app.config import BACKEND_DIR
+from app.config import BACKEND_DIR, require_demo_password
 from app.database import get_engine
 from app.models import FilingPreview
 
@@ -91,6 +91,7 @@ async def run(
     base_url: str = "http://127.0.0.1:8765",
     source_directory: Path = SOURCE_DIRECTORY,
 ) -> dict:
+    demo_password = require_demo_password()
     blocked_external_requests: list[str] = []
     hashes_before = _source_hashes(source_directory)
     hash_checks = 0
@@ -123,7 +124,7 @@ async def run(
         api_status = await page.locator("#api-status").inner_text()
 
         await page.locator('[name="username"]').fill("cavt-staff")
-        await page.locator('[name="password"]').fill("1234")
+        await page.locator('[name="password"]').fill(demo_password)
         await page.get_by_role("button", name="Sign in").click()
         await page.wait_for_selector("#workspace:not(.hidden)")
         await page.locator("#record-count").wait_for()
@@ -471,7 +472,7 @@ async def run(
 
         await page.locator("#sign-out").click()
         await page.locator('[name="username"]').fill("cavt-reviewer")
-        await page.locator('[name="password"]').fill("1234")
+        await page.locator('[name="password"]').fill(demo_password)
         await page.get_by_role("button", name="Sign in").click()
         await page.wait_for_selector("#workspace:not(.hidden)")
         await page.wait_for_function(
@@ -513,7 +514,7 @@ async def run(
 
         await page.locator("#sign-out").click()
         await page.locator('[name="username"]').fill("cavt-load-observer")
-        await page.locator('[name="password"]').fill("1234")
+        await page.locator('[name="password"]').fill(demo_password)
         await page.get_by_role("button", name="Sign in").click()
         await page.wait_for_selector("#workspace:not(.hidden)")
         await page.wait_for_function(

@@ -10,11 +10,14 @@ Requirements: Docker Compose, a local Hugging Face cache containing
 `intfloat/multilingual-e5-small` and the pinned reranker model, and enough disk
 for the model files and PostgreSQL volume.
 
-For the existing local `cavt-db` volume, PostgreSQL's local demo password is
-`1234`. Create the ignored root `.env` once, then start both services:
+Create the ignored root `.env` once, then start both services. For an existing
+PostgreSQL volume, preserve its current `POSTGRES_PASSWORD`:
 
 ```bash
-printf 'POSTGRES_PASSWORD=1234\nJWT_SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > .env
+umask 077
+printf 'POSTGRES_PASSWORD=%s\nJWT_SECRET_KEY=%s\nDEMO_PASSWORD=%s\n' \
+  "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" \
+  "$(openssl rand -hex 18)" > .env
 chmod 600 .env
 make demo
 ```
@@ -26,10 +29,11 @@ starts reuse the data. Gemini stays disabled and model loading is offline.
 For any existing database volume, `POSTGRES_PASSWORD` must match that volume.
 Stop with `make docker-down`.
 
-For local-only demo login, use `cavt-staff` and the synthetic test password
-`1234`. The other seeded accounts are `cavt-reviewer`,
-`cavt-staff-two`, and `cavt-load-observer`. These credentials must never be
-reused elsewhere. Do not put real documents or real credentials in the demo.
+Demo login uses `DEMO_PASSWORD` from the ignored root `.env`. `make demo`
+prints the seeded usernames but not the password. The accounts are
+`cavt-staff`, `cavt-reviewer`, `cavt-staff-two`, and `cavt-load-observer`.
+These credentials must never be reused elsewhere. Do not put real documents
+or real credentials in the demo.
 Answer language defaults to Auto (question language). A manually selected
 answer language changes fixed labels only; evidence remains quoted as stored,
 with a note instead of machine translation when source language differs.

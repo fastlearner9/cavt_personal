@@ -15,7 +15,7 @@ flowchart TD
   R --> H["Hydrate evidence · recheck ACL"]
   DB --> A
   DB --> H
-  H --> X["Pinned ONNX CPU sentence reranker"]
+  H --> X["Pinned ONNX CPU passage-window reranker"]
   X --> G["Extractive answer · validate evidence IDs"]
   G --> V["ACL-filtered prior-version chain"]
   G --> T["Agreement task · group authorized same-partner evidence by date"]
@@ -40,13 +40,20 @@ flowchart TD
   keyword weight `1.0`. PostgreSQL configs are Arabic/English/simple; Arabic
   aliases are applied. The search abstention cutoff is `0.016`.
 - [`AnswerOrchestrationService.ask`](./backend/app/services/answer_orchestration.py)
-  searches the top 10, rehydrates and rechecks access,   then uses the pinned
+  searches the top 10, rehydrates and rechecks access, then uses the pinned
   [`cross-encoder`](./backend/app/ai/answer_reranker.py) revision
   `71cee4be46041e0d204350b57189e5903fe735e1`. The CPU reranker uses max length
   384, batch size 32, and the answer orchestration abstains below score `0.2`
-  except for the separately guarded paired-conflict path. Evidence IDs are validated
+  except for the separately guarded paired-conflict path. It scores adjacent
+  two-sentence passages with title, document type, and status context. Near-tied
+  candidates prefer active/approved status unless the question asks for a
+  superseded version. Explicit record numbers must match an authorized
+  candidate's document ID or the answer abstains. Evidence IDs are validated
   before citations are returned. The cited document's supersedes chain is
   followed only while each prior version passes the same read ACL predicate.
+- In PostgreSQL mode, application startup loads the local reranker before
+  readiness so the first user request does not pay the model initialization
+  cost. SQLite demo mode does not load it.
 - The UI defaults answer language to Auto and estimates the question language
   from Arabic versus Latin letter counts. If the chosen answer language differs
   from the citation's language, the exact extractive quote is preserved and a
