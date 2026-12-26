@@ -32,6 +32,7 @@ from app.models import (
 from app.schemas import AskRequest
 from app.services.document_search import DocumentSearchResult
 from app.services.answer_orchestration import AnswerOrchestrationService
+from app.services.answer_context import clear_all_answer_contexts
 
 
 class StubDocumentSearchService:
@@ -108,6 +109,7 @@ def ask_api(
         RecordingAnswerAdapter,
     ]
 ]:
+    clear_all_answer_contexts()
     monkeypatch.setattr(
         settings,
         "jwt_secret_key",
@@ -801,6 +803,98 @@ def test_ambiguous_answer_offers_authorized_records_and_selection_is_rechecked(
     assert selected.status_code == 200
     assert [item["document_id"] for item in selected.json()["citations"]] == ["CLARIFY-1"]
     assert len(answer_adapter.calls[-1]["evidence"]) == 1
+
+
+def test_follow_up_reuses_only_user_record_context_and_rechecks_acl(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-follow-up-reader")
+    first = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="FOLLOW-1",
+        title="Procurement procedure",
+        quote=(
+            "The procurement process requires budget approval. "
+            "The records officer handles procurement correspondence."
+        ),
+        grant_user_id=user_id,
+    )
+    second = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="FOLLOW-2",
+        title="Procurement correspondence",
+        quote="The records officer handles procurement correspondence.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [first, second]
+    first_question = "What does the procurement process require?"
+    first_quote = (
+        "The procurement process requires budget approval. "
+        "The records officer handles procurement correspondence."
+    )
+    answer_adapter.result = {
+        "answer": first_quote,
+        "state": "answered",
+        "claims": [{"text": first_quote, "chunk_ids": [first.chunk_id]}],
+        "warnings": [],
+    }
+    initial = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(question=first_question),
+    )
+    assert initial.status_code == 200
+
+    second_quote = "The records officer handles procurement correspondence."
+    answer_adapter.result = {
+        "answer": second_quote,
+        "state": "answered",
+        "claims": [{"text": second_quote, "chunk_ids": [first.chunk_id]}],
+        "warnings": [],
+    }
+    follow_up = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(question="And who handles it?"),
+    )
+    assert follow_up.status_code == 200
+    assert search_service.calls[-1]["query"] == (
+        f"{first_question} And who handles it?"
+    )
+    assert [item["document_id"] for item in follow_up.json()["citations"]] == ["FOLLOW-1"]
+    assert [item.chunk_id for item in answer_adapter.calls[-1]["evidence"]] == [first.chunk_id]
+
+    other_user_id = _create_user(factory, "ask-follow-up-other-user")
+    other = _create_document(
+        factory,
+        owner_id=other_user_id,
+        source_record_id="FOLLOW-3",
+        title="Other user's record",
+        quote="The other user's record is separately accessible.",
+        grant_user_id=other_user_id,
+    )
+    search_service.results = [other]
+    answer_adapter.result = {
+        "answer": other.text,
+        "state": "answered",
+        "claims": [{"text": other.text, "chunk_ids": [other.chunk_id]}],
+        "warnings": [],
+    }
+    other_response = client.post(
+        "/api/ask",
+        headers=_headers(other_user_id),
+        json=_payload(question="And who handles it?"),
+    )
+    assert other_response.status_code == 200
+    assert [item["document_id"] for item in other_response.json()["citations"]] == ["FOLLOW-3"]
 
 
 def test_ask_abstains_when_claim_contains_unsupported_facts(

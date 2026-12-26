@@ -31,6 +31,11 @@ from app.services.document_search import (
     SearchService,
 )
 from app.services.answer_evidence import build_answer_evidence
+from app.services.answer_context import (
+    clear_answer_context,
+    get_answer_context,
+    set_answer_context,
+)
 from app.text_normalization import normalize_arabic
 from app.ai.answer_reranker import (
     RERANKER_CONFLICT_MIN_SCORE,
@@ -79,6 +84,12 @@ REFERENCE_NUMBER_PATTERN = re.compile(
     r"|(?:الرقم المرجعي|رقم مرجعي)\s*[:#-]?\s*(\d{1,8})",
     re.IGNORECASE,
 )
+FOLLOW_UP_PATTERN = re.compile(
+    r"^(?:and\b|also\b|what about\b|who\b|when\b|where\b|why\b|how\b|"
+    r"is it\b|does it\b|did it\b|was it\b|من\b|ومن\b|ومتى\b|وأين\b|"
+    r"وماذا\b|وما\b|هل هو\b|من المسؤول\b|من يتولى\b)",
+    re.IGNORECASE,
+)
 
 
 class InvalidAnswerGenerationOutput(RuntimeError):
@@ -119,9 +130,20 @@ class AnswerOrchestrationService:
                 started_at=started_at,
             )
 
+        active_context = get_answer_context(user_id)
+        is_follow_up = bool(
+            active_context
+            and FOLLOW_UP_PATTERN.search(request.question.strip())
+        )
+        effective_question = (
+            f"{active_context.pending_question} {request.question}"
+            if is_follow_up and active_context
+            else request.question
+        )
+
         search_service = self._search_service_factory()
         search_results = search_service.search(
-            request.question,
+            effective_question,
             user_id=user_id,
             limit=10,
             offset=0,
@@ -132,7 +154,14 @@ class AnswerOrchestrationService:
                 item for item in hydrated
                 if item.document.id == request.document_id
             ]
+        elif is_follow_up and active_context:
+            hydrated = [
+                item for item in hydrated
+                if item.document.id == active_context.document_id
+            ]
         if not hydrated:
+            if is_follow_up:
+                clear_answer_context(user_id)
             return self._empty_response(
                 state="insufficient",
                 answer=self._not_found_answer(request.locale),
@@ -142,7 +171,7 @@ class AnswerOrchestrationService:
         explicit_references = {
             reference.casefold()
             for reference in DOCUMENT_REFERENCE_PATTERN.findall(
-                request.question
+                effective_question
             )
         }
         if explicit_references:
@@ -168,7 +197,7 @@ class AnswerOrchestrationService:
 
         requested_record_numbers = {
             str(int(match.group(1) or match.group(2)))
-            for match in RECORD_NUMBER_PATTERN.finditer(request.question)
+            for match in RECORD_NUMBER_PATTERN.finditer(effective_question)
         }
         if requested_record_numbers:
             available_record_numbers = set()
@@ -195,7 +224,7 @@ class AnswerOrchestrationService:
                 )
 
         if not self._requested_fact_is_present(
-            request.question,
+            effective_question,
             [item.evidence.quote for item in hydrated],
         ):
             return self._empty_response(
@@ -211,7 +240,7 @@ class AnswerOrchestrationService:
         low_confidence = False
         if self._answer_reranker is not None:
             evidence, best_score = self._answer_reranker.rerank(
-                request.question,
+                effective_question,
                 evidence,
             )
             low_confidence = best_score < RERANKER_MIN_SCORE
@@ -247,7 +276,7 @@ class AnswerOrchestrationService:
         }
         raw_result = self._answer_adapter.compose(
             request.task,
-            request.question,
+            effective_question,
             request.locale,
             evidence,
         )
@@ -296,6 +325,24 @@ class AnswerOrchestrationService:
             for warning in result.warnings
             for chunk_id in warning.chunk_ids
         )
+        answer_claim_ids = {
+            chunk_id
+            for claim in result.claims
+            for chunk_id in claim.chunk_ids
+        }
+        resolved_document_ids = {
+            item.document.id
+            for item in hydrated
+            if item.evidence.chunk_id in answer_claim_ids
+        }
+        if result.state == "answered" and len(resolved_document_ids) == 1:
+            set_answer_context(
+                user_id,
+                document_id=next(iter(resolved_document_ids)),
+                pending_question=effective_question,
+            )
+        else:
+            clear_answer_context(user_id)
         citations_by_chunk_id: dict[int, str] = {}
         citations: list[AskCitation] = []
         for item in hydrated:
@@ -533,6 +580,7 @@ class AnswerOrchestrationService:
             claim.text.strip()
             for claim in supported_claims
         )
+
         return result.model_copy(
             update={"claims": supported_claims, "answer": expected_answer}
         )
