@@ -178,6 +178,15 @@
   margin-top: 14px;
 }
 
+.citation > details > summary { cursor: pointer; list-style-position: inside; }
+.citation-number,
+.answer-citation { color: var(--brand-700); font-weight: 700; text-decoration: none; }
+.answer-citation { margin-inline-start: 0.25rem; }
+.answer-citation:hover { text-decoration: underline; }
+.clarification-options { display: grid; gap: 8px; margin-top: 14px; }
+.clarification-choice { justify-content: flex-start; text-align: start; white-space: normal; }
+.fallback-label { color: var(--muted); font-size: 12px; }
+
 .citation-source-meta,
 .citation-meta {
   margin-top: 8px;

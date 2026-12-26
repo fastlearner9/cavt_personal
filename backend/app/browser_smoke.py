@@ -199,6 +199,9 @@ async def run(
         ):
             raise AssertionError("Merged assistant did not return the live procurement citation.")
         merged_citation = page.locator(".citation").filter(has_text="SYN-001").first
+        if await page.locator(".answer-citation").count() == 0:
+            raise AssertionError("Merged answer omitted its numbered citation link.")
+        await merged_citation.locator(":scope > details > summary").click()
         for metadata in ("DIWAN", "Approved", "Version", "Date"):
             if metadata not in await merged_citation.inner_text():
                 raise AssertionError(
@@ -233,6 +236,9 @@ async def run(
             for item in merged_arabic_payload["citations"]
         ):
             raise AssertionError("Merged Arabic answer omitted its authorized citation.")
+        if await page.locator(".answer-citation").count() == 0:
+            raise AssertionError("Merged Arabic answer omitted its numbered citation link.")
+        await page.locator(".citation > details > summary").first.click()
         merged_arabic_date = page.locator(".citation-date[dir='ltr']").first
         await merged_arabic_date.wait_for()
         merged_date_style = await merged_arabic_date.evaluate(
@@ -321,6 +327,7 @@ async def run(
         visible_citation = page.locator(".citation").filter(
             has_text="SYN-001"
         ).first
+        await visible_citation.locator(":scope > details > summary").click()
         procedure_title = await visible_citation.locator(
             ".citation-title"
         ).inner_text()
@@ -434,6 +441,11 @@ async def run(
             )
         ):
             raise AssertionError("T2 did not render a grounded SYN-001 answer.")
+        citation_summaries = page.locator(
+            "#answer-output .citation > details > summary"
+        )
+        for summary_index in range(await citation_summaries.count()):
+            await citation_summaries.nth(summary_index).click()
         for answer_citation in answer_payload["citations"]:
             citation_card = page.locator(".citation").filter(
                 has_text=answer_citation["document_id"]
@@ -525,6 +537,7 @@ async def run(
             partner_card = page.locator("#agreement-result .citation").filter(
                 has_text=partner_citation["document_id"]
             )
+            await partner_card.locator(":scope > details > summary").click()
             if (
                 await partner_card.count() != 1
                 or partner_citation["document_id"]

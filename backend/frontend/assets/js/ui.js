@@ -67,11 +67,13 @@ export function citationCard(citation, lang) {
     const date = version.date ? ` <bdi class="citation-date" dir="ltr">${escapeHtml(version.date)}</bdi>` : '';
     return `<li>${link}<span class="previous-version-status">${escapeHtml(state)}</span>${date}</li>`;
   }).join('');
-  return `<article class="citation card card-pad" data-citation-id="${escapeHtml(citation.id)}">
-    <div class="citation-title">${escapeHtml(citation.title)}</div>
+  return `<article class="citation card card-pad" id="citation-${escapeHtml(citation.id)}" data-citation-id="${escapeHtml(citation.id)}">
+    <details>
+    <summary><span class="citation-title">${escapeHtml(citation.title)}</span> <span class="citation-number">[${escapeHtml(citation.id.replace(/^c/, ''))}]</span></summary>
     <div class="citation-source-meta"><span>${escapeHtml(t('label.documentId', lang))}: ${escapeHtml(citation.document_id)}</span>${citation.reference ? `<span>${escapeHtml(t('label.reference', lang))}: ${escapeHtml(citation.reference)}</span>` : ''}<span>${escapeHtml(t('label.page', lang))} ${escapeHtml(citation.page)}</span></div>
     <div class="citation-meta">${meta.join('')}</div>
     <blockquote class="citation-highlight"><mark>${escapeHtml(citation.quote)}</mark></blockquote>
     ${previous ? `<details class="previous-versions"><summary>${escapeHtml(t('label.previousVersions', lang))}</summary><ul>${previous}</ul></details>` : ''}
+    </details>
   </article>`;
 }

@@ -25,10 +25,23 @@ function answerHtml(result, lang, requestedLocale) {
     && actualEvidenceLanguage
     && actualEvidenceLanguage !== requestedLocale;
   const warnings = (result.warnings || []).map((warning) => `<p class="hint">${escapeHtml(warning.message)}</p>`).join('');
+  const answerLines = (result.items || []).length
+    ? result.items.map((item) => `<p>${escapeHtml(item.text)} ${(item.citation_ids || []).map((id) => {
+      const number = String(id).replace(/^c/, '');
+      return `<a class="answer-citation" href="#citation-${escapeHtml(id)}" aria-label="${lang === 'ar' ? 'المصدر' : 'Source'} ${escapeHtml(number)}">[${escapeHtml(number)}]</a>`;
+    }).join(' ')}</p>`).join('')
+    : escapeHtml(result.answer);
+  const clarification = (result.clarification_options || []).length >= 2
+    ? `<section class="clarification-options"><p>${lang === 'ar' ? 'أي سجل تقصد؟' : 'Which record do you mean?'}</p>${result.clarification_options.map((option) => `<button class="btn btn-ghost clarification-choice" type="button" data-document-id="${escapeHtml(option.document_id)}"><strong>${escapeHtml(option.record_id || option.document_id)}</strong> · ${escapeHtml(option.title)} · ${escapeHtml(option.status || '—')} · ${escapeHtml(option.date || '—')}</button>`).join('')}</section>`
+    : '';
+  const fallback = result.fallback_reason
+    ? `<span class="fallback-label">${lang === 'ar' ? 'استخدمنا الإجابة المستخرجة محليًا' : 'Local extractive fallback used'}</span>`
+    : '';
   const preview = result.preview ? `<section class="card card-pad"><h2 class="card-title">${escapeHtml(t('page.filing', lang))}</h2><dl class="metadata-grid">${Object.entries(result.preview).map(([key, value]) => `<div><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(Array.isArray(value) ? value.join(', ') : value)}</dd></div>`).join('')}</dl><p class="hint">${escapeHtml(t('note.previewOnly', lang))}</p></section>` : '';
   return `<section class="answer-card answer-${escapeHtml(result.state)}">
-    <div class="answer-heading"><h2>${escapeHtml(title)}</h2>${result.elapsed_ms !== null && result.elapsed_ms !== undefined ? `<span class="hint">${escapeHtml(t('label.responseTime', lang))}: ${escapeHtml(result.elapsed_ms)} ms</span>` : ''}</div>
-    ${result.state === 'insufficient' ? `<div class="no-answer-state">${escapeHtml(result.answer)}</div>` : `<div class="answer-text" dir="auto">${escapeHtml(result.answer)}</div>`}
+    <div class="answer-heading"><h2>${escapeHtml(title)}</h2>${fallback}${result.elapsed_ms !== null && result.elapsed_ms !== undefined ? `<span class="hint">${escapeHtml(t('label.responseTime', lang))}: ${escapeHtml(result.elapsed_ms)} ms</span>` : ''}</div>
+    ${result.state === 'insufficient' ? `<div class="no-answer-state">${escapeHtml(result.answer)}</div>` : `<div class="answer-text" dir="auto">${answerLines}</div>`}
+    ${clarification}
     ${languageMismatch ? `<p class="language-mismatch-note hint">${escapeHtml(t('note.noTranslation', lang))}</p>` : ''}
     ${warnings}
     ${result.citations?.length ? `<h3>${escapeHtml(t('label.citations', lang))}</h3><div class="citation-list">${citations}</div>` : emptyState(t('empty.evidence', lang))}
@@ -80,12 +93,18 @@ export default async function render(root, { profile, lang }) {
       body.document_id = id;
     }
     const output = root.querySelector('#answer-output');
-    output.innerHTML = `<p class="hint" role="status">${escapeHtml(t('loading', lang) || 'Loading…')}</p>`;
-    try {
-      const result = await post('/ask', body);
-      output.innerHTML = answerHtml(result, lang, selectedLocale);
-    } catch (error) {
-      output.innerHTML = errorState(error, lang);
-    }
+    const sendAsk = async (askBody) => {
+      output.innerHTML = `<p class="hint" role="status">${escapeHtml(t('loading', lang) || 'Loading…')}</p>`;
+      try {
+        const result = await post('/ask', askBody);
+        output.innerHTML = answerHtml(result, lang, selectedLocale);
+        output.querySelectorAll('.clarification-choice').forEach((button) => {
+          button.addEventListener('click', () => sendAsk({ ...body, document_id: Number(button.dataset.documentId) }));
+        });
+      } catch (error) {
+        output.innerHTML = errorState(error, lang);
+      }
+    };
+    await sendAsk(body);
   });
 }
