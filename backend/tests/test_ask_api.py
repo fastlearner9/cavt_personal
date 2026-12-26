@@ -498,6 +498,13 @@ def test_ask_passes_arabic_and_english_locales_to_adapter(
     assert answer_adapter.calls[0]["task"] == task
 
 
+@pytest.mark.parametrize(
+    ("question", "locale"),
+    [
+        ("أين يجب حفظ تقرير التدريب؟", "ar"),
+        ("ما الإدارة والمالك المذكوران لتقارير التدريب؟", "ar"),
+    ],
+)
 def test_filing_question_supplements_and_prioritizes_authorized_guide(
     ask_api: tuple[
         TestClient,
@@ -505,6 +512,8 @@ def test_filing_question_supplements_and_prioritizes_authorized_guide(
         StubDocumentSearchService,
         RecordingAnswerAdapter,
     ],
+    question: str,
+    locale: str,
 ) -> None:
     client, factory, search_service, answer_adapter = ask_api
     user_id = _create_user(factory, "filing-guide-reader")
@@ -532,8 +541,8 @@ def test_filing_question_supplements_and_prioritizes_authorized_guide(
         "/api/ask",
         headers=_headers(user_id),
         json=_payload(
-            question="أين يجب حفظ تقرير التدريب؟",
-            locale="ar",
+            question=question,
+            locale=locale,
         ),
     )
 

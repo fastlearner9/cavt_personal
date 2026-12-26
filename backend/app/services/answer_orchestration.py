@@ -38,7 +38,7 @@ from app.services.answer_context import (
     get_answer_context,
     set_answer_context,
 )
-from app.text_normalization import normalize_arabic
+from app.text_normalization import is_filing_metadata_question, normalize_arabic
 from app.ai.answer_reranker import (
     RERANKER_CONFLICT_MIN_SCORE,
     RERANKER_MIN_SCORE,
@@ -1082,6 +1082,8 @@ class AnswerOrchestrationService:
 
     @staticmethod
     def _is_filing_question(question: str) -> bool:
+        if is_filing_metadata_question(question):
+            return True
         normalized = normalize_arabic(question).casefold()
         markers = (
             "file", "filing", "folder", "classification guide", "archive",

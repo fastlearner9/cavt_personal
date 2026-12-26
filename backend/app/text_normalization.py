@@ -41,6 +41,12 @@ ARABIC_ENGLISH_RERANKER_ALIASES = (
     ("القرار", ("decision",)),
     ("المستبدل", ("superseded",)),
 )
+FILING_METADATA_QUERY_MARKERS = (
+    "department and owner",
+    "owner and department",
+    "الاداره والمالك",
+    "المالك والاداره",
+)
 
 
 def normalize_arabic(text: str) -> str:
@@ -53,6 +59,11 @@ def normalize_arabic(text: str) -> str:
     normalized = normalized.replace("ة", "ه")
     normalized = re.sub(r"\s+", " ", normalized).strip()
     return normalized
+
+
+def is_filing_metadata_question(text: str) -> bool:
+    normalized = normalize_arabic(text).casefold()
+    return any(marker in normalized for marker in FILING_METADATA_QUERY_MARKERS)
 
 
 def arabic_search_aliases(text: str) -> tuple[str, ...]:

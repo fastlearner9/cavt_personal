@@ -388,13 +388,23 @@ def test_explicit_unavailable_version_abstains_instead_of_citing_another() -> No
     assert result.claims == []
 
 
-def test_filing_intent_prioritizes_guide_over_report() -> None:
+@pytest.mark.parametrize(
+    ("question", "locale"),
+    [
+        ("Where should this training report be filed?", "en"),
+        ("ما الإدارة والمالك المذكوران لتقارير التدريب؟", "ar"),
+    ],
+)
+def test_filing_intent_prioritizes_guide_over_report(
+    question: str,
+    locale: str,
+) -> None:
     report = _evidence(3, quote="The training report lists attendee totals.")
     guide = _evidence(118, quote="Training reports belong in /Demo/Training/Reports.").model_copy(
         update={"metadata": _evidence(118).metadata.model_copy(update={"kind": "guide", "title": "Filing classification guide"})}
     )
     result = MockAnswerGenerationAdapter().compose(
-        task="search", question="Where should this training report be filed?", locale="en",
+        task="search", question=question, locale=locale,
         evidence=[report, guide],
     )
     assert result.claims[0].chunk_ids == [118]

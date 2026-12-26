@@ -11,7 +11,11 @@ from app.ai.answer import (
     FilingReport,
     FilingSuggestion,
 )
-from app.text_normalization import arabic_search_aliases, normalize_arabic
+from app.text_normalization import (
+    arabic_search_aliases,
+    is_filing_metadata_question,
+    normalize_arabic,
+)
 
 
 RERANKER_STATUS_TIE_MARGIN = 0.01
@@ -137,7 +141,9 @@ class MockAnswerGenerationAdapter:
             "file", "filing", "folder", "classification guide", "archive",
             "إيداع", "أرشف", "مجلد", "التصنيف",
         )
-        if any(marker in normalized_question for marker in filing_markers):
+        if is_filing_metadata_question(question) or any(
+            marker in normalized_question for marker in filing_markers
+        ):
             guides = [
                 item for item in evidence
                 if item.metadata is not None
