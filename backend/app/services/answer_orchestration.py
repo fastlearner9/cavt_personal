@@ -19,6 +19,7 @@ from app.models import Chunk, Document, DocumentPage
 from app.schemas import (
     AnswerState,
     AskCitation,
+    AskClarificationOption,
     AskItem,
     AskRequest,
     AskResponse,
@@ -126,6 +127,11 @@ class AnswerOrchestrationService:
             offset=0,
         )
         hydrated = self._hydrate_evidence(user_id, search_results)
+        if request.document_id is not None:
+            hydrated = [
+                item for item in hydrated
+                if item.document.id == request.document_id
+            ]
         if not hydrated:
             return self._empty_response(
                 state="insufficient",
@@ -251,6 +257,11 @@ class AnswerOrchestrationService:
             evidence_by_chunk_id,
             request.locale,
         )
+        clarification_options = (
+            self._clarification_options(evidence, hydrated)
+            if result.state == "needs_clarification"
+            else []
+        )
         if low_confidence:
             conflict_claim_ids = {
                 chunk_id
@@ -341,7 +352,36 @@ class AnswerOrchestrationService:
             answer_adapter=result.answer_adapter,
             answer_model=result.answer_model,
             fallback_reason=result.fallback_reason,
+            clarification_options=clarification_options,
         )
+
+    @staticmethod
+    def _clarification_options(
+        evidence: list[AnswerEvidence],
+        hydrated: list[HydratedEvidence],
+    ) -> list[AskClarificationOption]:
+        documents = {
+            item.evidence.chunk_id: item.document for item in hydrated
+        }
+        options: list[AskClarificationOption] = []
+        seen: set[int] = set()
+        for item in evidence:
+            document = documents.get(item.chunk_id)
+            if document is None or document.id in seen:
+                continue
+            seen.add(document.id)
+            options.append(
+                AskClarificationOption(
+                    document_id=document.id,
+                    record_id=document.source_record_id or document.reference,
+                    title=document.title,
+                    status=document.status,
+                    date=document.date,
+                )
+            )
+            if len(options) == 3:
+                break
+        return options if len(options) >= 2 else []
 
     def _hydrate_evidence(
         self,

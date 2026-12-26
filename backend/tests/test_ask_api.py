@@ -296,6 +296,7 @@ def test_ask_returns_answer_with_backend_verified_citations(
         "answer_adapter": None,
         "answer_model": None,
         "fallback_reason": None,
+        "clarification_options": [],
     }
     assert body["elapsed_ms"] >= 0
     adapter_evidence = answer_adapter.calls[0]["evidence"][0]
@@ -740,6 +741,66 @@ def test_ask_maps_multiple_chunk_ids_to_response_local_citations(
     assert body["items"][1]["citation_ids"] == ["c1"]
     assert body["warnings"][0]["citation_ids"] == ["c2"]
     assert body["citations"][0]["version"] == "1"
+
+
+def test_ambiguous_answer_offers_authorized_records_and_selection_is_rechecked(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-clarification-options")
+    first = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="CLARIFY-1",
+        title="First authorized record",
+        quote="First authorized record is about training.",
+        grant_user_id=user_id,
+    )
+    second = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="CLARIFY-2",
+        title="Second authorized record",
+        quote="Second authorized record is about training.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [first, second]
+    answer_adapter.result = {
+        "answer": "Which training record do you mean?",
+        "state": "needs_clarification",
+        "claims": [],
+        "warnings": [],
+    }
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(),
+    )
+    assert response.status_code == 200
+    options = response.json()["clarification_options"]
+    assert [option["record_id"] for option in options] == ["CLARIFY-1", "CLARIFY-2"]
+
+    first_quote = "First authorized record is about training."
+    answer_adapter.result = {
+        "answer": first_quote,
+        "state": "answered",
+        "claims": [{"text": first_quote, "chunk_ids": [first.chunk_id]}],
+        "warnings": [],
+    }
+    selected = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json={**_payload(), "document_id": first.document_id},
+    )
+    assert selected.status_code == 200
+    assert [item["document_id"] for item in selected.json()["citations"]] == ["CLARIFY-1"]
+    assert len(answer_adapter.calls[-1]["evidence"]) == 1
 
 
 def test_ask_abstains_when_claim_contains_unsupported_facts(

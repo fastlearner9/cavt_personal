@@ -239,6 +239,16 @@ class AskItem(BaseModel):
     citation_ids: list[str]
 
 
+class AskClarificationOption(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_id: PositiveInt
+    record_id: str | None
+    title: str
+    status: str | None
+    date: Date | None
+
+
 class AskResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -252,6 +262,7 @@ class AskResponse(BaseModel):
     answer_adapter: str | None = None
     answer_model: str | None = None
     fallback_reason: str | None = None
+    clarification_options: list[AskClarificationOption] = Field(default_factory=list)
 
 
 class FilingFields(BaseModel):
