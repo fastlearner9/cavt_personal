@@ -22,6 +22,7 @@ def list_followups(
         .where(
             Document.reply_required.is_(True),
             Document.replied_by_id.is_(None),
+                Document.kind == "correspondence",
             or_(
                 Document.ingestion_status == "success",
                 Document.ingestion_status.is_(None),

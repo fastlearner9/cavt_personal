@@ -556,6 +556,7 @@ class AnswerOrchestrationService:
             .where(
                 Document.reply_required.is_(True),
                 Document.replied_by_id.is_(None),
+                Document.kind == "correspondence",
                 or_(
                     Document.ingestion_status == "success",
                     Document.ingestion_status.is_(None),
@@ -611,7 +612,13 @@ class AnswerOrchestrationService:
             record_id = document.source_record_id or document.reference or str(document.id)
             due_label = due_date.isoformat() if due_date else ("غير محدد" if request.locale == "ar" else "not set")
             if request.locale == "ar":
-                line = f"{record_id}: {document.title}؛ الاستحقاق {due_label}؛ الحالة {state}"
+                state_label = {
+                    "overdue": "متأخرة",
+                    "due_soon": "قريبة الاستحقاق",
+                    "open": "مفتوحة",
+                    "unknown": "غير محدد",
+                }[state]
+                line = f"{record_id}: {document.title}؛ الاستحقاق {due_label}؛ الحالة {state_label}"
             else:
                 line = f"{record_id}: {document.title}; due {due_label}; {state}"
             if uncertain:
