@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-26",
+  "application_commit": "4b131bd",
+  "evidence_commit_before_measurements": "431b595",
+  "environment": {
+    "data": "synthetic only",
+    "live_connectors": false,
+    "answer_mode": "extractive",
+    "gemini_enabled": false,
+    "holdout_opened_or_run": false
+  },
+  "safe_test_suite": {
+    "command": "make test",
+    "result": "PASS",
+    "passed": 910,
+    "failed": 0,
+    "skipped": 1,
+    "warnings": 4,
+    "duration_seconds": 89.97,
+    "holdout_excluded": true
+  },
+  "extractive_evaluation": {
+    "command": "make eval",
+    "result": "COMPLETE WITH FAILURES",
+    "split": "tune",
+    "questions_run": 70,
+    "check_questions_run": 0,
+    "recall_at_5": 0.9429,
+    "mrr": 0.7248,
+    "citation_correctness": 0.7045,
+    "citation_correct": 31,
+    "citation_total": 44,
+    "abstention_accuracy": 1.0,
+    "false_answers": 0,
+    "false_refusals": 3,
+    "leakage": 0,
+    "failed_questions": 13,
+    "search_p50_seconds": 0.0271,
+    "search_p95_seconds": 0.0416,
+    "answer_p50_seconds": 0.9529,
+    "answer_p95_seconds": 1.759,
+    "policy": "single baseline; no tuning on this question set"
+  },
+  "three_user_load": {
+    "concurrency": 3,
+    "users": 3,
+    "iterations_per_user_per_route": 10,
+    "total_wall_ms": 33045,
+    "search": {
+      "requests": 30,
+      "http_200": 30,
+      "errors": 0,
+      "p50_ms": 53.7,
+      "p95_ms": 216.2,
+      "max_ms": 219.6
+    },
+    "api_ask": {
+      "requests": 30,
+      "http_200": 30,
+      "errors": 0,
+      "p50_ms": 3225.3,
+      "p95_ms": 3684.1,
+      "max_ms": 3714.9
+    }
+  },
+  "gemini_evaluation": {
+    "result": "NOT RUN",
+    "reason": "Live app had no configured Gemini API key; live verification step did not pass; quota could not be confirmed."
+  }
+}
