@@ -38,6 +38,16 @@ Answer language defaults to Auto (question language). A manually selected
 answer language changes fixed labels only; evidence remains quoted as stored,
 with a note instead of machine translation when source language differs.
 
+The root page remains the compact sign-in and workspace view. After sign-in,
+the multi-page workspace is available at `/dashboard.html`; it includes the
+assistant, authorized document search and upload, document viewer, agreement
+timeline, follow-ups, filing previews, reviewer inbox, audit log, and account
+language preference. These pages use the existing authenticated FastAPI API;
+the teammate prototype's localStorage mock data and simulated actions are not
+part of the served app. The UI uses local HTML, CSS, JavaScript modules, and
+HTMX with system-font fallbacks. There is no frontend build step or external
+runtime asset request.
+
 ## Development and verification
 
 Install the pinned environment and run the test/demo checks:

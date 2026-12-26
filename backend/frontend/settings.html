@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · CAVT</title>
+  <meta name="description" content="CAVT offline bilingual documentation workspace.">
+  <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem('cavt-ui-locale');
+        var st = raw ? JSON.parse(raw) : null;
+        var lang = (st && st.lang) || 'en';
+        document.documentElement.lang = lang;
+        document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="assets/css/tokens.css">
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/layout.css">
+  <link rel="stylesheet" href="assets/css/components.css">
+  <link rel="stylesheet" href="assets/css/pages.css">
+  <link rel="stylesheet" href="assets/css/refine.css">
+  <link rel="stylesheet" href="assets/css/api-app.css">
+</head>
+<body>
+  <a class="skip-link" href="#page-body" data-i18n="a11y.skip">Skip to main content</a>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div class="main">
+      <header class="topbar" id="topbar"></header>
+      <main class="page" id="page-body" data-page="settings"></main>
+    </div>
+  </div>
+  <div class="sidebar-scrim" id="sidebar-scrim"></div>
+  <div id="modal-root"></div>
+  <div id="drawer-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+  <script src="assets/js/htmx.min.js"></script>
+  <script>
+    if (location.protocol === 'file:') {
+      const showServerNotice = () => {
+        const main = document.getElementById('page-body');
+        if (!main) return;
+        const heading = document.createElement('h1');
+        heading.textContent = 'Open CAVT through FastAPI';
+        const english = document.createElement('p');
+        english.textContent = 'Start the application from the repository root with `make demo`, then open http://127.0.0.1:8000.';
+        const arabic = document.createElement('p');
+        arabic.dir = 'rtl';
+        arabic.textContent = 'شغّل التطبيق من مجلد المشروع باستخدام `make demo` ثم افتح http://127.0.0.1:8000.';
+        main.replaceChildren(heading, english, arabic);
+      };
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', showServerNotice, { once: true });
+      } else {
+        showServerNotice();
+      }
+    }
+  </script>
+  <script type="module" src="assets/js/app.js"></script>
+</body>
+</html>
