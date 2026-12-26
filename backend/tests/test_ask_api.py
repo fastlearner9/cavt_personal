@@ -619,12 +619,24 @@ def test_partner_summary_expands_to_authorized_dated_records(
         grant_user_id=user_id,
         kind="correspondence",
     )
+    unrelated = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="SYN-040",
+        title="Partner Sigma correspondence",
+        quote="Correspondence dated 2027-05-15 assigned the Operations team.",
+        grant_user_id=user_id,
+        kind="correspondence",
+    )
     with factory.begin() as session:
         for result in (agreement, minutes, correspondence):
             document = session.get(Document, result.document_id)
             assert document is not None
             document.partner = "Partner Delta"
-    search_service.results = [agreement]
+        unrelated_document = session.get(Document, unrelated.document_id)
+        assert unrelated_document is not None
+        unrelated_document.partner = "Partner Sigma"
+    search_service.results = [agreement, unrelated]
     answer_adapter.scripted_results = [
         AnswerGenerationResult(
             answer="The agreement was signed on 2026-04-04. The minutes confirmed the review window on 2026-04-18.",
@@ -1174,6 +1186,7 @@ def test_ask_abstains_when_claim_contains_unsupported_facts(
             }
         ],
         "warnings": [],
+        "answer_adapter": "gemini",
     }
 
     response = client.post(
@@ -1400,7 +1413,7 @@ def test_ask_accepts_arabic_digits_and_status_synonyms_when_supported(
 
     assert response.status_code == 200
     assert response.json()["state"] == "answered"
-    assert response.json()["answer"] == answer_adapter.result["answer"]
+    assert response.json()["answer"] == "موعد المراجعة ٢٠٢٦-٠١-١٥ والحالة معتمدة."
 
 
 def test_arabic_extractive_fallback_labels_english_quote_as_source_text(

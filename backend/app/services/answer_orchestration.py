@@ -180,7 +180,11 @@ class AnswerOrchestrationService:
                 if item.document.id == active_context.document_id
             ]
         if request.task == "agreements" and hydrated:
-            hydrated = self._expand_authorized_partner_evidence(user_id, hydrated)
+            hydrated = self._expand_authorized_partner_evidence(
+                user_id,
+                hydrated,
+                effective_question,
+            )
         if not hydrated:
             if is_follow_up:
                 clear_answer_context(user_id)
@@ -345,10 +349,9 @@ class AnswerOrchestrationService:
                 completion = self._answer_adapter.compose(
                     "search",
                     (
-                        f"{effective_question} Add one concise dated sentence for "
-                        "each remaining authorized record supplied below. Cite "
-                        "each sentence to its evidence and do not repeat the "
-                        "agreement or minutes already summarized."
+                        "Summarize the supplied authorized record in one concise "
+                        "dated sentence. State its date and main point, and cite "
+                        "the supplied evidence."
                     ),
                     request.locale,
                     missing_records,
@@ -375,9 +378,13 @@ class AnswerOrchestrationService:
             evidence_by_chunk_id,
             request.locale,
         )
-        if request.locale == "ar" and result.answer_adapter == "extractive":
+        if request.locale == "ar":
             result = self._format_arabic_answer_dates(result)
-            if result.state in {"answered", "conflict"} and result.claims:
+            if (
+                result.answer_adapter == "extractive"
+                and result.state in {"answered", "conflict"}
+                and result.claims
+            ):
                 result = result.model_copy(
                     update={
                         "answer": (
@@ -561,6 +568,7 @@ class AnswerOrchestrationService:
         self,
         user_id: int,
         hydrated: list[HydratedEvidence],
+        question: str,
     ) -> list[HydratedEvidence]:
         partner_names = {
             item.document.partner
@@ -569,7 +577,19 @@ class AnswerOrchestrationService:
         }
         if not partner_names:
             return hydrated
-        existing_chunk_ids = {item.evidence.chunk_id for item in hydrated}
+        question_key = normalize_arabic(question).casefold()
+        mentioned = {
+            partner
+            for partner in partner_names
+            if normalize_arabic(partner).casefold() in question_key
+        }
+        if mentioned:
+            partner_names = mentioned
+        expanded = [
+            item for item in hydrated
+            if item.document.partner in partner_names
+        ]
+        existing_chunk_ids = {item.evidence.chunk_id for item in expanded}
         rows = self._session.execute(
             select(Document, Chunk, DocumentPage)
             .join(Chunk, Chunk.document_id == Document.id)
@@ -584,7 +604,6 @@ class AnswerOrchestrationService:
             )
             .order_by(Document.date, Document.id, Chunk.page_number, Chunk.chunk_index)
         ).all()
-        expanded = list(hydrated)
         for document, chunk, page in rows:
             if chunk.id in existing_chunk_ids or not chunk.original_text.strip():
                 continue
