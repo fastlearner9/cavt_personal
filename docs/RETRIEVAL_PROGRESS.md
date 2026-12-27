@@ -6,14 +6,16 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before E3 inspection: `cde445e`
+- Latest progress checkpoint before E3 implementation: `bc0d320`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
 - E1 tuning run completed and its code was removed because it failed acceptance. The 20 confirmation cases remain unused.
 - After removal, focused ingestion/persistence tests passed (19 passed); no E1 code remains in the worktree.
 - E2’s final adjustment (threshold 0.1) worsened overall recall@5 and en→ar recall@5 substantially. E2 source, tests, and migration were removed; post-removal retrieval/ingestion focused tests passed (28 passed).
-- Next action: inspect existing chunking and plan one general E3 change. Do not read the confirmation split.
+- Existing chunking is page-level fixed 300-word windows with no overlap and no sentence or heading awareness.
+- E3 will keep the 300-word ceiling, pack sentence units, bind short heading-like lines to the following text, and add a small 30-word overlap at chunk boundaries.
+- Next action: implement the generic chunker and focused synthetic tests, then measure tuning only. Do not read the confirmation split.
 
 ## Experiment status
 
@@ -23,7 +25,7 @@
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
 | E1 context header | removed | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It failed the acceptance threshold and was reverted. No confirmation run. |
 | E2 Arabic lexical search | rejected and removed | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Source, tests, and migration are back at baseline; no confirmation cases were read. |
-| E3 heading/sentence chunking | running | Inspect existing chunk splitting and implement only a general heading/sentence-boundary improvement with small overlap. Preserve heading-to-text association; measure tuning before any confirmation evaluation. |
+| E3 heading/sentence chunking | running | Existing code uses fixed non-overlapping 300-word page windows. Implement sentence-boundary packing, attach short heading-like lines to following text, keep the same maximum, and overlap 30 words; measure tuning before any confirmation evaluation. |
 | E4 candidate counts and fusion | todo | |
 | E5 small reranker | todo | Verify license, size, revision, free space, and obtain approval before download. |
 | E6 larger reranker | blocked | Prior host check: about 3.3 GiB available RAM and 3,667 MiB free VRAM; do not download without renewed resource/license/size checks and approval. |
@@ -71,7 +73,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 
 ## Next action
 
-Inspect the existing chunker and ingestion tests, then implement a generic heading/sentence-boundary chunking experiment. Keep the 20 confirmation cases untouched.
+Implement the E3 chunker and focused tests, then run `make retrieval-eval` on tuning only. Keep the 20 confirmation cases untouched.
 
 ## Resume commands
 
