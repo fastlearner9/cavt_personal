@@ -6,10 +6,12 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
+- Latest progress checkpoint before the E1 measurement: `1c6d34f`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
-- Next action: add E1 context headers at indexing time while preserving original chunk text; rerun the tuning retrieval evaluation only.
+- E1 indexing changes are implemented but not yet committed. Focused safe tests passed (20 passed); compilation passed.
+- Next action: run `make retrieval-eval` on the 40 tuning cases with E1. Confirmation cases remain unused.
 
 ## Experiment status
 
@@ -17,7 +19,7 @@
 |---|---|---|
 | Phase 0 evaluator and synthetic dataset | kept | Added recall@1, recall@5, MRR, all four direction groups, leak checks, p95, peak RSS, 40 tuning cases, and 20 separate confirmation cases. Current baseline recorded below. Confirmation split remains unused. |
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
-| E1 context header | running | Baseline is recorded. Current inspection found synthetic seeding embeds title+body but not the full metadata header; persistence stores adapter embeddings and normalized chunk text. Apply metadata header consistently to vector and full-text indexing, with original text unchanged. |
+| E1 context header | running | Added shared index text containing title, department, type, status, and version to passage embeddings and normalized full-text fields across local ingestion, persistence, synthetic seeding, and bootstrap synchronization. Original chunk text remains unchanged. Focused ingestion/persistence tests: 20 passed. Tuning measurement pending. |
 | E2 Arabic lexical search | todo | |
 | E3 heading/sentence chunking | todo | |
 | E4 candidate counts and fusion | todo | |
@@ -48,6 +50,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - The existing full `make test` suite includes tests that read held-out examples from combined evaluation manifests. To honor the no-holdout rule, it was not run; focused tests that do not access those manifests passed.
 - No model weights were downloaded. Model work requires renewed license, artifact-size, and disk-space checks and user approval before any download.
 - Baseline retrieval failures on the 40 tuning cases: `R2-ar_to_ar-3-1`, `R2-ar_to_ar-3-2`, `R2-ar_to_en-4-1`, `R2-ar_to_en-4-2`, `R2-ar_to_en-5-2`, `R2-en_to_ar-2-1`, `R2-en_to_ar-3-1`, and `R2-en_to_ar-3-2` were not retrieved in top 20; `R2-en_to_ar-2-2` was ranked below top 5. This retrieval-only run does not classify wrong evidence selection or answer-check rejection.
+- E1 focused tests passed, but no post-change retrieval metric has been measured yet.
 
 ## Resume commands
 
