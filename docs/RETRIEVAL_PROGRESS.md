@@ -6,7 +6,7 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before E3 tuning measurement: `1820952`
+- Latest progress checkpoint before restoring migration history: `e537581`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
@@ -16,7 +16,8 @@
 - Existing chunking is page-level fixed 300-word windows with no overlap and no sentence or heading awareness.
 - E3 will keep the 300-word ceiling, pack sentence units, bind short heading-like lines to the following text, and add a small 30-word overlap at chunk boundaries.
 - Implemented sentence-boundary chunk packing, short heading-to-text attachment, and 30-word overlap under the existing 300-word maximum. Focused offline ingestion tests passed (9 passed).
-- Next action: run `make retrieval-eval` on tuning only; do not read the confirmation split.
+- E3 tuning evaluation did not start: the earlier E2 migration had already been applied to the separate imported database. Removing its revision file made Alembic fail with "Can't locate revision identified by '7ad3c4e91f26'". No evaluation questions ran.
+- Next action: restore the applied migration file for migration-chain compatibility, then rerun the tuning-only E3 evaluation. The trigram runtime code remains removed; keep confirmation cases untouched.
 
 ## Experiment status
 
@@ -25,7 +26,7 @@
 | Phase 0 evaluator and synthetic dataset | kept | Added recall@1, recall@5, MRR, all four direction groups, leak checks, p95, peak RSS, 40 tuning cases, and 20 separate confirmation cases. Current baseline recorded below. Confirmation split remains unused. |
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
 | E1 context header | removed | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It failed the acceptance threshold and was reverted. No confirmation run. |
-| E2 Arabic lexical search | rejected and removed | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Source, tests, and migration are back at baseline; no confirmation cases were read. |
+| E2 Arabic lexical search | rejected; runtime removed, applied migration retained | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Runtime/test code is removed. Alembic requires the migration file because its revision was applied to the imported DB. |
 | E3 heading/sentence chunking | running | Implemented sentence-boundary packing, attachment of short heading-like lines to following text, the same 300-word maximum, and 30-word overlap. Focused offline ingestion tests passed (9 passed); tuning evaluation pending. |
 | E4 candidate counts and fusion | todo | |
 | E5 small reranker | todo | Verify license, size, revision, free space, and obtain approval before download. |
@@ -69,12 +70,13 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - E2 adjustment 1 (trigram weight 3.0): no recall change; overall MRR .6103 versus baseline .6019, still below the required +.05. The same nine retrieval failures remained.
 - E2 adjustment 2 (transaction-local threshold 0.3, weight reset to 1.0): ar→ar MRR improved to .6620, while en→ar remained unchanged at R@5 .5556 / MRR .5614. Overall R@5 remained .7500, no leaks, and p95 was 45.01 ms. This does not satisfy the weakest-direction acceptance criterion.
 - E2 adjustment 3 (threshold 0.1): overall R@5 fell to .6944 and en→ar R@5/MRR fell to .3333/.3392. Reject and remove the experiment. No confirmation evaluation was run.
-- E2 was removed after three adjustments failed the acceptance criteria. Targeted restoration diff is empty for the four source/test files and the migration; post-removal focused tests passed (28 passed). E3 is next.
+- E2 runtime source/test diffs are empty after three failed adjustments; post-removal focused tests passed (28 passed). The applied migration file was temporarily removed and must be restored for the imported DB's Alembic history.
 - E2 focused tests passed (30 passed). Full tests/eval were not run because they read holdout-containing manifests.
+- The first E3 tuning command stopped during `make import` before retrieval because Alembic could not find already-applied revision `7ad3c4e91f26`. No tuning or import content was processed. Restore the migration file; do not remove the applied database revision.
 
 ## Next action
 
-Run `make retrieval-eval` on tuning only with E3. Keep the 20 confirmation cases untouched.
+Restore the E2 migration file required by the imported DB's Alembic history, then rerun `make retrieval-eval` on tuning only with E3. Keep the 20 confirmation cases untouched.
 
 ## Resume commands
 
