@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from datetime import date
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -445,6 +446,110 @@ def test_ask_citation_lists_only_readable_superseded_versions(
         item["record_id"] not in previous_record_ids
         for item in response.json()["items"]
     )
+
+
+@pytest.mark.parametrize(
+    ("question", "locale"),
+    [
+        ("Which version is current?", "en"),
+        ("ما الإصدار الحالي؟", "ar"),
+    ],
+)
+def test_current_version_answer_is_anchored_when_model_cites_only_history(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+    question: str,
+    locale: str,
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "current-version-reader")
+    identity = uuid4().hex
+    current_id = f"REC-{identity}-CURRENT"
+    previous_id = f"REC-{identity}-PREVIOUS"
+    current_title = f"Current synthetic record {identity}"
+    previous_quote = f"Prior release {identity} listed an older requirement."
+    current_quote = f"Current release {identity} records an approved requirement."
+    current_result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id=current_id,
+        title=current_title,
+        quote=current_quote,
+        grant_user_id=user_id,
+    )
+    previous_result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id=previous_id,
+        title=f"Previous synthetic record {identity}",
+        quote=previous_quote,
+        grant_user_id=user_id,
+    )
+    current_date = date.today()
+    with factory.begin() as session:
+        current = session.get(Document, current_result.document_id)
+        previous = session.get(Document, previous_result.document_id)
+        assert current is not None
+        assert previous is not None
+        previous.logical_document_id = current.logical_document_id
+        previous.version = "3"
+        previous.status = "superseded"
+        current.version = "4"
+        current.status = "approved"
+        current.date = current_date
+        current.supersedes_document_id = previous.id
+
+    search_service.results = [previous_result, current_result]
+    answer_adapter.scripted_results = [
+        AnswerGenerationResult(
+            answer=previous_quote,
+            state="answered",
+            claims=[
+                AnswerClaim(
+                    text=previous_quote,
+                    chunk_ids=[previous_result.chunk_id],
+                )
+            ],
+            warnings=[],
+            answer_adapter="gemini",
+        )
+    ]
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(question=question, locale=locale),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    if locale == "ar":
+        arabic_digits = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+        expected_prefix = (
+            f"الإصدار الحالي: {current_title}؛ رقم الإصدار ٤؛ "
+            f"الحالة معتمد؛ التاريخ "
+            f"{current_date.isoformat().translate(arabic_digits)}."
+        )
+    else:
+        expected_prefix = (
+            f"Current version: {current_title}; version 4; "
+            f"status approved; date {current_date.isoformat()}."
+        )
+    assert body["state"] == "answered"
+    assert body["answer"].startswith(expected_prefix)
+    assert previous_quote not in body["answer"]
+    assert [citation["document_id"] for citation in body["citations"]] == [
+        current_id
+    ]
+    assert body["citations"][0]["title"] == current_title
+    assert body["citations"][0]["version"] == "4"
+    assert body["citations"][0]["status"] == "approved"
+    assert body["citations"][0]["date"] == current_date.isoformat()
+    assert body["items"][0]["citation_ids"] == ["c1"]
 
 
 def test_ask_requires_authentication(

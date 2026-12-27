@@ -309,6 +309,19 @@ class AnswerOrchestrationService:
             if request.task == "agreements" or self._is_conflict_question(effective_question)
             else evidence[:5]
         )
+        current_version_question = self._is_current_version_question(
+            effective_question
+        )
+        current_version = (
+            self._current_approved_version(evidence, hydrated)
+            if current_version_question
+            else None
+        )
+        if current_version is not None and all(
+            item.chunk_id != current_version.evidence.chunk_id
+            for item in generation_evidence
+        ):
+            generation_evidence.append(current_version.evidence)
         evidence_by_chunk_id = {
             item.chunk_id: item
             for item in generation_evidence
@@ -422,11 +435,28 @@ class AnswerOrchestrationService:
                     for score in conflict_scores
                 )
             ):
-                return self._empty_response(
-                    state="insufficient",
-                    answer=self._not_found_answer(request.locale),
-                    started_at=started_at,
+                if current_version is None:
+                    return self._empty_response(
+                        state="insufficient",
+                        answer=self._not_found_answer(request.locale),
+                        started_at=started_at,
+                    )
+                result = result.model_copy(
+                    update={
+                        "state": "insufficient",
+                        "answer": self._not_found_answer(request.locale),
+                        "claims": [],
+                        "warnings": [],
+                    }
                 )
+
+        if current_version_question:
+            result = self._anchor_current_version_answer(
+                result,
+                current_version,
+                hydrated,
+                request.locale,
+            )
 
         referenced_ids = {
             chunk_id
@@ -1090,6 +1120,189 @@ class AnswerOrchestrationService:
             "إيداع", "أرشف", "مجلد", "التصنيف", "حفظ", "تحفظ",
         )
         return any(marker in normalized for marker in markers)
+
+    @classmethod
+    def _is_current_version_question(cls, question: str) -> bool:
+        normalized = cls._normalized_text(question)
+        current_markers = (
+            "current",
+            "currently",
+            "latest",
+            "most recent",
+            "effective",
+            "in force",
+            "حالي",
+            "الآن",
+            "الأحدث",
+            "احدث",
+            "ساري",
+            "نافذ",
+        )
+        version_markers = ("version", "نسخة", "إصدار", "اصدار")
+        approval_markers = (
+            *STATUS_SYNONYMS["approved"],
+        )
+        has_current_marker = any(
+            marker in normalized for marker in current_markers
+        )
+        return has_current_marker and (
+            any(marker in normalized for marker in version_markers)
+            or any(
+                cls._normalized_text(marker) in normalized
+                for marker in approval_markers
+            )
+        )
+
+    @classmethod
+    def _current_approved_version(
+        cls,
+        ranked_evidence: list[AnswerEvidence],
+        hydrated: list[HydratedEvidence],
+    ) -> HydratedEvidence | None:
+        hydrated_by_chunk_id = {
+            item.evidence.chunk_id: item
+            for item in hydrated
+        }
+        candidates = [
+            hydrated_by_chunk_id[ranked.chunk_id]
+            for ranked in ranked_evidence
+            if ranked.chunk_id in hydrated_by_chunk_id
+            and (hydrated_by_chunk_id[ranked.chunk_id].document.status or "").casefold()
+            in {"approved", "active"}
+        ]
+        if not candidates:
+            return None
+        superseded_families = {
+            item.document.logical_document_id
+            for item in hydrated
+            if (item.document.status or "").casefold() == "superseded"
+        }
+        linked_candidates = [
+            item
+            for item in candidates
+            if item.document.logical_document_id in superseded_families
+        ]
+        candidates = linked_candidates or candidates
+        current_heads = [
+            item
+            for item in candidates
+            if not any(
+                child.document.supersedes_document_id == item.document.id
+                for child in candidates
+            )
+        ]
+        selected = (current_heads or candidates)[0]
+        return HydratedEvidence(
+            chunk=selected.chunk,
+            document=selected.document,
+            evidence=selected.evidence,
+        )
+
+    @classmethod
+    def _anchor_current_version_answer(
+        cls,
+        result: AnswerGenerationResult,
+        current_version: HydratedEvidence | None,
+        hydrated: list[HydratedEvidence],
+        locale: str,
+    ) -> AnswerGenerationResult:
+        if current_version is None:
+            superseded_chunk_ids = {
+                item.evidence.chunk_id
+                for item in hydrated
+                if (item.document.status or "").casefold() == "superseded"
+            }
+            if any(set(claim.chunk_ids) & superseded_chunk_ids for claim in result.claims):
+                return result.model_copy(update={
+                    "state": "insufficient",
+                    "answer": cls._not_found_answer(locale),
+                    "claims": [],
+                    "warnings": [],
+                })
+            return result
+
+        current_document = current_version.document
+        current_ids = {
+            item.evidence.chunk_id
+            for item in hydrated
+            if item.document.id == current_document.id
+        }
+        readable_documents = {item.document.id: item.document for item in hydrated}
+        history_document_ids: set[int] = set()
+        seen_document_ids = {current_document.id}
+        previous_id = current_document.supersedes_document_id
+        while previous_id is not None and previous_id not in seen_document_ids:
+            seen_document_ids.add(previous_id)
+            if previous_id not in readable_documents:
+                break
+            history_document_ids.add(previous_id)
+            previous_id = readable_documents[previous_id].supersedes_document_id
+        history_ids = {
+            item.evidence.chunk_id
+            for item in hydrated
+            if item.document.id in history_document_ids
+            or (
+                item.document.logical_document_id == current_document.logical_document_id
+                and (item.document.status or "").casefold() == "superseded"
+            )
+        }
+        current_claims = [
+            claim
+            for claim in result.claims
+            if set(claim.chunk_ids) and set(claim.chunk_ids) <= current_ids
+        ]
+        label = (
+            "تاريخ إصدار سابق: "
+            if locale == "ar"
+            else "History from a previous version: "
+        )
+        history_claims = [
+            claim.model_copy(update={"text": f"{label}{claim.text}"})
+            for claim in result.claims
+            if set(claim.chunk_ids) and set(claim.chunk_ids) <= history_ids
+        ] if current_claims else []
+        claims = [
+            AnswerClaim(
+                text=cls._current_version_metadata_sentence(current_document, locale),
+                chunk_ids=[current_version.evidence.chunk_id],
+            ),
+            *current_claims,
+            *history_claims,
+        ]
+        return result.model_copy(
+            update={
+                "state": "answered",
+                "answer": " ".join(claim.text for claim in claims),
+                "claims": claims,
+                "warnings": [
+                    warning for warning in result.warnings
+                    if set(warning.chunk_ids) & current_ids
+                ],
+            }
+        )
+
+    @staticmethod
+    def _current_version_metadata_sentence(
+        document: Document,
+        locale: str,
+    ) -> str:
+        version = document.version
+        record_date = (
+            document.date.isoformat() if document.date is not None else None
+        )
+        status = (document.status or "").casefold()
+        if locale == "ar":
+            arabic_digits = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+            status = "معتمد" if status == "approved" else "ساري"
+            return (
+                f"الإصدار الحالي: {document.title}؛ رقم الإصدار "
+                f"{version.translate(arabic_digits)}؛ الحالة {status}؛ "
+                f"التاريخ {record_date.translate(arabic_digits) if record_date else 'غير مسجل'}."
+            )
+        return (
+            f"Current version: {document.title}; version {version}; "
+            f"status {status}; date {record_date or 'not recorded'}."
+        )
 
     @staticmethod
     def _is_conflict_question(question: str) -> bool:
