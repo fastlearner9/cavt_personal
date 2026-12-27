@@ -5,7 +5,7 @@
 - Branch: `feature/retrieval-v2`
 - Current commit at the start of the corpus-generator step: `1547fb1` (`Checkpoint bilingual synthetic corpus design`)
 - Latest committed checkpoint before importer-evaluator work: `ee5c3a6` (`Checkpoint synthetic retrieval corpus`)
-- Current committed evaluator checkpoint: `936c29f` (`Measure retrieval on imported synthetic corpus`)
+- Current committed evaluator checkpoint before baseline run: `a7c9364` (`Checkpoint importer retrieval baseline run`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
@@ -32,9 +32,10 @@
 - Corpus generator completed: 24 DOCX files and 60 unique tuning / 20 confirmation questions generated, with 15 cases per direction and explicit language/version targets. The corpus folder is git-ignored. Focused generator/importer/sample-file tests passed (11 passed); compileall and `git diff --check` passed. Confirmation content was not opened.
 - The importer now accepts optional `family` and `language` manifest columns, propagates them into ingestion metadata, and still accepts the existing full and legacy manifest formats. Corpus manifest parsing was verified by the focused test.
 - Added a tuning-only importer-backed evaluator targeting the separate `cavt_retrieval_v3` database. It refuses to reuse that database if it contains records outside this generated corpus, never drops databases, and keeps Gemini/translation disabled. Section hits are derived from numbered headings in authorized search results; ACL remains enforced by the existing search queries. Focused tests passed (13 passed); compileall and `git diff --check` passed.
-- New-corpus baseline is in progress. No database import or retrieval measurement has run yet. Before the run, the evaluator will import only the 24 synthetic files into the guarded separate database and read only `retrieval_v3_tuning.jsonl`.
+- Baseline completed on `cavt_retrieval_v3`: 24 imported, 0 skipped/failed/low-confidence/no-permission rows; 60 tuning queries, 0/1,200 ACL leaks. Document recall@5 was 0.6333 overall; section recall@5 was 0.5667. No confirmation or official content was opened. E5 query/passages use the `query: ` / `passage: ` prefixes and inference ran with the local ONNX Runtime model. Transformers emitted its optional no-PyTorch warning; ONNX Runtime was available and used.
+- Baseline failure stages: document level had 22 misses (18 not retrieved in top 20, 4 ranked below top 5); section level had 26 misses (8 not retrieved in top 20, 18 ranked below top 5). Answer-check rejection is not part of this retrieval-only measurement.
 - Keep old and new confirmation cases untouched except for a kept-change confirmation run explicitly required by acceptance. Never read official or holdout content.
-- Next action: inspect the isolated PostgreSQL/importer options, then ingest this corpus and record the tuning-only document/section baseline.
+- Next action: implement E0 heading-based section chunks with chapter context, table text, stable section locators, and shared family/section keys across languages; rerun the tuning baseline before proceeding to E1.
 
 ## Experiment status
 
@@ -48,7 +49,7 @@
 | E4 candidate counts and fusion | rejected and removed | Vector weight 2.0 slightly lowered overall MRR; keyword weight 3.0 and candidate limit 200 both matched baseline without weakest-direction gain. Candidate/fusion source is back at baseline. |
 | E5 small reranker | approved; planned after E0/E1/E3 | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
 | Revised synthetic corpus generator | kept | Generated 24 synthetic DOCX files and separate 60 unique tuning / 20 confirmation question sets (15 per direction). Documents have numbered chapters, repeated section headings, 16 tables each, and linked approved/draft versions. The corpus directory is git-ignored. Manifest family/language fields are optional and backward-compatible. Focused tests: 11 passed. |
-| New-corpus baseline | running | Evaluator and database-isolation guard are implemented and focused tests passed. Next run `make retrieval-corpus-eval`; it imports only the synthetic corpus into `cavt_retrieval_v3` and reads the 60-case tuning split. No confirmation or official content is used. |
+| New-corpus baseline | measured | `make retrieval-corpus-eval` imported all 24 synthetic DOCX files into guarded database `cavt_retrieval_v3` and measured only the 60 tuning cases. Document R@5 .6333, section R@5 .5667, 0/1,200 leaks. |
 | E0 heading/context/link experiment | todo | Heading-based chunks with chapter/section context and links between paired Arabic/English sections. |
 | E1 context-header rerun | todo | Rerun on the new importer-backed synthetic corpus, one experiment at a time. |
 | E3 chunking rerun | todo | Rerun on long synthetic docs so heading/sentence chunking is exercised. |
@@ -67,6 +68,10 @@
 | Prior session; exact date not recorded | `078e1ae` | 70 tuning questions | Current | Overall recall@5 0.9429, MRR 0.7248, 0 false answers, 3 false refusals, 0 leaks. |
 | Prior session; exact date not recorded | `078e1ae` | 10 synthetic cross-language questions | Current | Recall@5 0.30, MRR 0.25, 0 leaks. |
 | Prior session; exact date not recorded | `665c10d` | 10 synthetic cross-language questions | Translation | Recall@5 0.70, MRR 0.47; Arabic 0.80, English 0.60; search p95 1,089 ms; 0 leaks. |
+| 2026-12-27 | `a7c9364` | 60; 15 per direction | Current importer, document level | Overall R@1 .2500, R@5 .6333, MRR .4005, leaks 0/1,200, search p95 236.71 ms, process peak RSS 975.05 MiB. |
+| 2026-12-27 | `a7c9364` | 60; 15 per direction | Current importer, section level | Overall R@1 .1500, R@5 .5667, MRR .3455, leaks 0/1,200, search p95 236.71 ms, process peak RSS 975.05 MiB. |
+| 2026-12-27 | `a7c9364` | 15 per direction | Current importer, document R@1 / R@5 / MRR | ar→ar .4667/.7333/.5500; en→en .5333/1.0000/.7667; ar→en .0000/.3333/.1345; en→ar .0000/.4667/.1506. |
+| 2026-12-27 | `a7c9364` | 15 per direction | Current importer, section R@1 / R@5 / MRR | ar→ar .0667/.4667/.2318; en→en .2000/.8000/.4583; ar→en .1333/.5333/.3082; en→ar .2000/.4667/.3836. |
 | 2026-12-27 | `09cf5a5` | 40 tuning questions (36 answerable) | Current | Overall recall@1 0.5000, recall@5 0.7500, MRR@20 0.6019, leaks 0/800, search p95 40.38 ms, peak RSS 1,018.87 MiB. |
 | 2026-12-27 | `09cf5a5` | 40 tuning questions (36 answerable) | Current, by direction | ar→ar: R@1 .3333, R@5 .7778, MRR .4759, p95 53.09 ms; en→en: .7778, 1.0000, .8889, 21.51 ms; ar→en: .3333, .6667, .4815, 50.80 ms; en→ar: .5556, .5556, .5614, 19.30 ms. All directions: 0 leaks. |
 | 2026-12-27 | `09cf5a5` | Import-test folder (14 queries, 11 answerable) | Current, imported dataset | R@1 .8182, R@5 1.0000, MRR .9091, leaks 0/58, p95 23.00 ms; external processing forced off. |
@@ -111,7 +116,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 
 ## Next action
 
-Run `make retrieval-corpus-eval` to import the generated synthetic corpus into the guarded separate database and record the 60-case document/section tuning baseline. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all confirmation and official data untouched.
+Implement E0 heading-based section chunks with chapter context, table text, stable section locators, and shared family/section keys across languages; rerun the tuning baseline before proceeding to E1. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all confirmation and official data untouched.
 
 ## Resume commands
 
