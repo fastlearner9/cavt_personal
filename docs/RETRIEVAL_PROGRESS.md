@@ -10,8 +10,7 @@
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
-- E1 indexing changes are implemented but not yet committed. Focused safe tests passed (20 passed); compilation passed.
-- Next action: run `make retrieval-eval` on the 40 tuning cases with E1. Confirmation cases remain unused.
+- E1 tuning run completed; it did not satisfy acceptance. Remove its uncommitted indexing changes and leave the confirmation split unused.
 
 ## Experiment status
 
@@ -19,7 +18,7 @@
 |---|---|---|
 | Phase 0 evaluator and synthetic dataset | kept | Added recall@1, recall@5, MRR, all four direction groups, leak checks, p95, peak RSS, 40 tuning cases, and 20 separate confirmation cases. Current baseline recorded below. Confirmation split remains unused. |
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
-| E1 context header | running | Added shared index text containing title, department, type, status, and version to passage embeddings and normalized full-text fields across local ingestion, persistence, synthetic seeding, and bootstrap synchronization. Original chunk text remains unchanged. Focused ingestion/persistence tests: 20 passed. Tuning measurement pending. |
+| E1 context header | rejected; removing | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It fails the acceptance threshold. No confirmation run. Focused tests passed; the prohibited holdout-reading suite and mixed-manifest `make eval` were not run. |
 | E2 Arabic lexical search | todo | |
 | E3 heading/sentence chunking | todo | |
 | E4 candidate counts and fusion | todo | |
@@ -40,6 +39,8 @@
 | 2026-12-27 | `09cf5a5` | 40 tuning questions (36 answerable) | Current | Overall recall@1 0.5000, recall@5 0.7500, MRR@20 0.6019, leaks 0/800, search p95 40.38 ms, peak RSS 1,018.87 MiB. |
 | 2026-12-27 | `09cf5a5` | 40 tuning questions (36 answerable) | Current, by direction | ar→ar: R@1 .3333, R@5 .7778, MRR .4759, p95 53.09 ms; en→en: .7778, 1.0000, .8889, 21.51 ms; ar→en: .3333, .6667, .4815, 50.80 ms; en→ar: .5556, .5556, .5614, 19.30 ms. All directions: 0 leaks. |
 | 2026-12-27 | `09cf5a5` | Import-test folder (14 queries, 11 answerable) | Current, imported dataset | R@1 .8182, R@5 1.0000, MRR .9091, leaks 0/58, p95 23.00 ms; external processing forced off. |
+| 2026-12-27 | E1 working tree after `9e87cb0` | 40 tuning questions (36 answerable) | E1 metadata header | Overall R@1 .5000, R@5 .7500, MRR@20 .5918, leaks 0/800, p95 39.24 ms, peak RSS 1,182.54 MiB. |
+| 2026-12-27 | E1 working tree after `9e87cb0` | 40 tuning questions (36 answerable) | E1 by direction | ar→ar: R@1 .3333, R@5 .7778, MRR .4611, p95 60.20 ms; en→en: .7778, 1.0000, .8889, 21.63 ms; ar→en: .3333, .6667, .4444, 62.38 ms; en→ar: .5556, .5556, .5728, 23.50 ms. All directions: 0 leaks. |
 
 MRR uses the returned top-20 ranking. The 20 confirmation cases have not been opened by the evaluator or measured.
 
@@ -50,7 +51,8 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - The existing full `make test` suite includes tests that read held-out examples from combined evaluation manifests. To honor the no-holdout rule, it was not run; focused tests that do not access those manifests passed.
 - No model weights were downloaded. Model work requires renewed license, artifact-size, and disk-space checks and user approval before any download.
 - Baseline retrieval failures on the 40 tuning cases: `R2-ar_to_ar-3-1`, `R2-ar_to_ar-3-2`, `R2-ar_to_en-4-1`, `R2-ar_to_en-4-2`, `R2-ar_to_en-5-2`, `R2-en_to_ar-2-1`, `R2-en_to_ar-3-1`, and `R2-en_to_ar-3-2` were not retrieved in top 20; `R2-en_to_ar-2-2` was ranked below top 5. This retrieval-only run does not classify wrong evidence selection or answer-check rejection.
-- E1 focused tests passed, but no post-change retrieval metric has been measured yet.
+- E1 result: weakest direction en→ar remained at recall@5 .5556 (required +.05 or MRR +.05); ar→en MRR fell .0371, exceeding the allowed 0.02 drop. E1 has no acceptance; remove its code without using confirmation cases.
+- E1 failure stages: the same eight cases remained absent from top 20; `R2-en_to_ar-2-2` remained below top 5. No answer-quality stage was measured.
 
 ## Resume commands
 
