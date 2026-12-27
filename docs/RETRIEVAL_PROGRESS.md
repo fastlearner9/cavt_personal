@@ -37,9 +37,10 @@
 - Added a tuning-only importer-backed evaluator targeting the separate `cavt_retrieval_v3` database. It refuses to reuse that database if it contains records outside this generated corpus, never drops databases, and keeps Gemini/translation disabled. Section hits are derived from numbered headings in authorized search results; ACL remains enforced by the existing search queries. Focused tests passed (13 passed); compileall and `git diff --check` passed.
 - Baseline completed on `cavt_retrieval_v3`: 24 imported, 0 skipped/failed/low-confidence/no-permission rows; 60 tuning queries, 0/1,200 ACL leaks. Document recall@5 was 0.6333 overall; section recall@5 was 0.5667. No confirmation or official content was opened. E5 query/passages use the `query: ` / `passage: ` prefixes and inference ran with the local ONNX Runtime model. Transformers emitted its optional no-PyTorch warning; ONNX Runtime was available and used.
 - Baseline failure stages: document level had 22 misses (18 not retrieved in top 20, 4 ranked below top 5); section level had 26 misses (8 not retrieved in top 20, 18 ranked below top 5). Answer-check rejection is not part of this retrieval-only measurement.
-- E0 implementation is ready for measurement: DOCX ingestion now preserves numbered section boundaries, chapter/section context, tables, and stable locators. The existing baseline database stays unchanged; E0 uses separate `cavt_retrieval_v3_e0`. Focused tests passed (44 passed); compileall and `git diff --check` passed.
+- E0 implementation is in place: DOCX ingestion preserves numbered section boundaries, chapter/section context, tables, and stable locators. The existing baseline database stays unchanged; E0 uses separate `cavt_retrieval_v3_e0`. Focused tests passed (44 passed); compileall and `git diff --check` passed.
+- Initial E0 tuning run imported 24 files with no failures or permission omissions and had 0/1,200 leaks. Document R@5 was .5167 versus baseline .6333 and document MRR .3011 versus .4005; ar→ar and ar→en each dropped by .20. This fails the no-regression rule. The initial section score (.8000 R@5) is provisional: the evaluator allowed the opposite-language counterpart to satisfy a section target, so fix the metric to require the target language and rerun both setups before deciding. Confirmation remains unopened.
 - Keep old and new confirmation cases untouched except for a kept-change confirmation run explicitly required by acceptance. Never read official or holdout content.
-- Next action: implement E0 heading-based section chunks with chapter context, table text, stable section locators, and shared family/section keys across languages; rerun the tuning baseline before proceeding to E1.
+- Next action: make section-level scoring target-language-aware, then rerun the current and E0 setups on the 60 tuning cases before deciding whether E0 is rejected.
 
 ## Experiment status
 
@@ -54,7 +55,7 @@
 | E5 small reranker | approved; planned after E0/E1/E3 | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
 | Revised synthetic corpus generator | kept | Generated 24 synthetic DOCX files and separate 60 unique tuning / 20 confirmation question sets (15 per direction). Documents have numbered chapters, repeated section headings, 16 tables each, and linked approved/draft versions. The corpus directory is git-ignored. Manifest family/language fields are optional and backward-compatible. Focused tests: 11 passed. |
 | New-corpus baseline | measured | `make retrieval-corpus-eval` imported all 24 synthetic DOCX files into guarded database `cavt_retrieval_v3` and measured only the 60 tuning cases. Document R@5 .6333, section R@5 .5667, 0/1,200 leaks. |
-| E0 heading/context/link experiment | running | Implementation and focused tests are complete (44 passed). Next run `make retrieval-corpus-eval RETRIEVAL_CORPUS_SETUP=e0` against a fresh separate database; only the 60 tuning cases are read. |
+| E0 heading/context/link experiment | running; measurement correction | Initial document R@5 .5167 versus .6333 baseline; ar→ar and ar→en each dropped .20, so E0 currently fails acceptance. Section R@5 .8000 is provisional because the evaluator did not restrict section matches to the expected target language. Fix and rerun baseline plus E0 using tuning only; do not use confirmation. |
 | E1 context-header rerun | todo | Rerun on the new importer-backed synthetic corpus, one experiment at a time. |
 | E3 chunking rerun | todo | Rerun on long synthetic docs so heading/sentence chunking is exercised. |
 | E5 reranker | approved, not downloaded | User approved download after the E0/E1/E3 sequence. Keep pinned SHA `83724b76111049e596ff311a6970abc4d5319d72`; license/size already verified. |
@@ -76,6 +77,8 @@
 | 2026-12-27 | `a7c9364` | 60; 15 per direction | Current importer, section level | Overall R@1 .1500, R@5 .5667, MRR .3455, leaks 0/1,200, search p95 236.71 ms, process peak RSS 975.05 MiB. |
 | 2026-12-27 | `a7c9364` | 15 per direction | Current importer, document R@1 / R@5 / MRR | ar→ar .4667/.7333/.5500; en→en .5333/1.0000/.7667; ar→en .0000/.3333/.1345; en→ar .0000/.4667/.1506. |
 | 2026-12-27 | `a7c9364` | 15 per direction | Current importer, section R@1 / R@5 / MRR | ar→ar .0667/.4667/.2318; en→en .2000/.8000/.4583; ar→en .1333/.5333/.3082; en→ar .2000/.4667/.3836. |
+| 2026-12-27 | `d362b03` | 60; 15 per direction | E0 initial, document level | Overall R@1 .1333, R@5 .5167, MRR .3011, leaks 0/1,200, search p95 236.99 ms, process peak RSS 844.42 MiB. ar→ar R@5 .5333, en→en 1.0000, ar→en .1333, en→ar .4000. Fails no-regression; section metric pending language-aware correction. |
+| 2026-12-27 | `d362b03` | 60; 15 per direction | E0 initial, section level (provisional) | R@1 .7167, R@5 .8000, MRR .7586, leaks 0/1,200. Provisional because opposite-language sections were counted as target-language hits. |
 | 2026-12-27 | `09cf5a5` | 40 tuning questions (36 answerable) | Current | Overall recall@1 0.5000, recall@5 0.7500, MRR@20 0.6019, leaks 0/800, search p95 40.38 ms, peak RSS 1,018.87 MiB. |
 | 2026-12-27 | `09cf5a5` | 40 tuning questions (36 answerable) | Current, by direction | ar→ar: R@1 .3333, R@5 .7778, MRR .4759, p95 53.09 ms; en→en: .7778, 1.0000, .8889, 21.51 ms; ar→en: .3333, .6667, .4815, 50.80 ms; en→ar: .5556, .5556, .5614, 19.30 ms. All directions: 0 leaks. |
 | 2026-12-27 | `09cf5a5` | Import-test folder (14 queries, 11 answerable) | Current, imported dataset | R@1 .8182, R@5 1.0000, MRR .9091, leaks 0/58, p95 23.00 ms; external processing forced off. |
@@ -120,7 +123,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 
 ## Next action
 
-Measure E0 with `make retrieval-corpus-eval RETRIEVAL_CORPUS_SETUP=e0` using the 60 tuning cases. Keep the baseline database unchanged. Confirmation remains untouched unless E0 passes all tuning acceptance rules. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all official data untouched.
+Fix section-level matching to require the question's expected target language, then rerun the current and E0 databases with the 60 tuning cases. Keep the baseline database unchanged. E0's document-level result currently fails acceptance; confirmation remains untouched. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all official data untouched.
 
 ## Resume commands
 
