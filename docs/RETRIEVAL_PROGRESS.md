@@ -3,28 +3,28 @@
 ## Handoff
 
 - Branch: `feature/retrieval-v2`
+- Latest code/schema commit before this handoff: `5e57c0c` (`Retain applied pg_trgm migration history`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before E5 approval request: `408631a`
+- Latest progress checkpoint before final handoff: `ab5e726`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
 - E1 tuning run completed and its code was removed because it failed acceptance. The 20 confirmation cases remain unused.
 - After removal, focused ingestion/persistence tests passed (19 passed); no E1 code remains in the worktree.
-- E2’s final adjustment (threshold 0.1) worsened overall recall@5 and en→ar recall@5 substantially. E2 runtime source/tests were removed; its applied migration file remains so Alembic can resolve the imported DB head. Post-removal focused retrieval/ingestion tests passed (28 passed).
+- E2’s final adjustment (threshold 0.1) worsened overall recall@5 and en→ar recall@5 substantially. E2 runtime source/tests were removed; its applied migration file remains so Alembic can resolve the imported DB head. The migration was committed separately as `5e57c0c`. Post-removal focused retrieval/ingestion tests passed (28 passed).
 - Existing chunking is page-level fixed 300-word windows with no overlap and no sentence or heading awareness.
 - E3’s evaluator seeding bypasses `LocalFixtureIngestionAdapter` and creates one chunk per record. All 125 synthetic records are at most 78 words, below the unchanged 300-word maximum; therefore this chunking change cannot affect the tuning results.
 - E3 is rejected as not measurable/applicable on the required tuning set. Its source and test are back at baseline. The E2 migration stays because Alembic requires the applied revision.
 - Post-E3-removal offline ingestion tests passed (8 passed); E3 source and test are restored to baseline.
 - E4 adjustment 1 (vector weight 2.0) left the weakest en→ar direction unchanged and slightly reduced overall MRR; it also changed one existing ordering assertion. No metrics violated the drop/leak limits, but it failed the required weakest-direction gain.
 - E4 adjustment 2 (keyword weight 3.0, vector 1.25) passed focused search tests (13 passed) but produced metrics identical to baseline; weakest en→ar stayed unchanged.
-- Adjustment 3 will reset keyword weight to 2.0 and increase both generic candidate limits from 100 to 200.
 - E4 adjustment 3 (200 candidates per retriever) passed focused search tests (13 passed) but matched baseline retrieval metrics exactly. en→ar remained unchanged and no attempt achieved the required gain.
 - E4 is rejected after three adjustments; candidate/fusion source is back at baseline. Focused search tests passed (13 passed).
 - E5 research complete: `mzahran1/arabic-english-reranker-mminilm`, revision `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0; safetensors 470,588,492 bytes plus tokenizer 17,082,987 bytes. Host check: 321 GiB free disk and 3.4 GiB available RAM. No model files downloaded.
-- Its published reranking scores use Wikipedia-style QA and do not establish enterprise-document gains. Ask for explicit permission before downloading the pinned revision.
-- Next action: wait for approval before any download. Keep confirmation cases untouched.
+- Its published reranking scores use Wikipedia-style QA and do not establish enterprise-document gains. The explicit-approval prompt received no user approval; nothing was downloaded.
+- Next action: wait for explicit approval before any download. Keep confirmation cases untouched.
 
 ## Experiment status
 
@@ -36,7 +36,7 @@
 | E2 Arabic lexical search | rejected; runtime removed, applied migration retained | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Runtime/test code is removed. The applied migration remains in history so Alembic can resolve the imported DB head. |
 | E3 heading/sentence chunking | rejected and removed | Evaluator seed bypasses the ingestion adapter, all 125 synthetic records are at most 78 words, and the 12 imported test files were skipped by hash. E3 could not affect the required tuning split; source/test code is back at baseline. |
 | E4 candidate counts and fusion | rejected and removed | Vector weight 2.0 slightly lowered overall MRR; keyword weight 3.0 and candidate limit 200 both matched baseline without weakest-direction gain. Candidate/fusion source is back at baseline. |
-| E5 small reranker | blocked; awaiting explicit download approval | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
+| E5 small reranker | blocked; no approval received | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
 | E6 larger reranker | blocked | Prior host check: about 3.3 GiB available RAM and 3,667 MiB free VRAM; do not download without renewed resource/license/size checks and approval. |
 | E7 fine-tuned embedder | blocked | Verify license, size, revision, free space, and obtain approval before download. |
 | E8 base embedder | blocked | Only consider if E7 is rejected; verify first. |
@@ -90,10 +90,11 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - E4 adjustment 3 (candidate limits 200 each, weights restored): focused search tests passed (13 passed); all retrieval metrics matched baseline. Reject and restore defaults after three attempts.
 - E4 source settings were restored; focused search tests passed (13 passed).
 - E5 model card/API verified the immutable SHA, Apache-2.0 license, 470.6 MB weights and 17.1 MB tokenizer. Host resource check: 321 GiB disk free, 3.4 GiB RAM available. No download; awaiting approval.
+- No explicit approval was received for the E5 download, so model work remains blocked and no network model files were fetched.
 
 ## Next action
 
-Wait for explicit approval to download the pinned E5 model revision. Keep confirmation cases untouched.
+Wait for explicit approval to download the pinned E5 model revision. No code change from E3/E4 is retained; the applied E2 migration stays for Alembic compatibility. Keep confirmation cases untouched.
 
 ## Resume commands
 
