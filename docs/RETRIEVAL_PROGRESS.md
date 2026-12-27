@@ -6,7 +6,7 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before E4 adjustment 3: `02d27a0`
+- Latest progress checkpoint before E4 removal: `0421afa`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
@@ -20,7 +20,9 @@
 - E4 adjustment 1 (vector weight 2.0) left the weakest en→ar direction unchanged and slightly reduced overall MRR; it also changed one existing ordering assertion. No metrics violated the drop/leak limits, but it failed the required weakest-direction gain.
 - E4 adjustment 2 (keyword weight 3.0, vector 1.25) passed focused search tests (13 passed) but produced metrics identical to baseline; weakest en→ar stayed unchanged.
 - Adjustment 3 will reset keyword weight to 2.0 and increase both generic candidate limits from 100 to 200.
-- Next action: run focused search tests and `make retrieval-eval` on tuning only. Do not run confirmation.
+- E4 adjustment 3 (200 candidates per retriever) passed focused search tests (13 passed) but matched baseline retrieval metrics exactly. en→ar remained unchanged and no attempt achieved the required gain.
+- E4 is rejected after three adjustments; restore candidate/fusion settings and do not read confirmation cases.
+- Next action: restore E4 settings to baseline, rerun focused search tests, then inspect E5 model requirements. Do not run confirmation.
 
 ## Experiment status
 
@@ -31,7 +33,7 @@
 | E1 context header | removed | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It failed the acceptance threshold and was reverted. No confirmation run. |
 | E2 Arabic lexical search | rejected; runtime removed, applied migration retained | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Runtime/test code is removed. The applied migration remains in history so Alembic can resolve the imported DB head. |
 | E3 heading/sentence chunking | rejected and removed | Evaluator seed bypasses the ingestion adapter, all 125 synthetic records are at most 78 words, and the 12 imported test files were skipped by hash. E3 could not affect the required tuning split; source/test code is back at baseline. |
-| E4 candidate counts and fusion | running; adjustment 3/3 | Candidate limits were 100. Vector weight 2.0 did not improve weakest en→ar; keyword weight 3.0 returned metrics identical to baseline (focused search tests 13 passed). Test both candidate limits at 200 with weights restored. Both search SQL queries retain ACL filters. |
+| E4 candidate counts and fusion | rejected; removal in progress | Vector weight 2.0 slightly lowered overall MRR; keyword weight 3.0 and candidate limit 200 both matched baseline without weakest-direction gain. Restore candidate/fusion settings. Both ACL-filtered SQL paths were unchanged. |
 | E5 small reranker | todo | Verify license, size, revision, free space, and obtain approval before download. |
 | E6 larger reranker | blocked | Prior host check: about 3.3 GiB available RAM and 3,667 MiB free VRAM; do not download without renewed resource/license/size checks and approval. |
 | E7 fine-tuned embedder | blocked | Verify license, size, revision, free space, and obtain approval before download. |
@@ -59,6 +61,7 @@
 | 2026-12-27 | E3 working tree after `b6dd5a6` | 40 tuning questions (36 answerable) | E3 attempted | Overall/directional metrics matched baseline exactly (R@1 .5000, R@5 .7500, MRR .6019, leaks 0/800, p95 36.48 ms, peak RSS 1,019.38 MiB). Not an E3 measure: seed bypasses chunking; all 125 synthetic records are ≤78 words; importer skipped 12 prior files. |
 | 2026-12-27 | E4 working tree after `1924219` | 40 tuning questions (36 answerable) | Vector RRF weight 2.0 | Overall R@1 .5000, R@5 .7500, MRR .5973, leaks 0/800, p95 39.68 ms, peak RSS 1,020.48 MiB. en→ar unchanged; ar→en MRR fell .0185, within the 0.02 limit. |
 | 2026-12-27 | E4 working tree after `02d27a0` | 40 tuning questions (36 answerable) | Keyword RRF weight 3.0, vector 1.25 | Metrics exactly matched baseline: R@1 .5000, R@5 .7500, MRR .6019, leaks 0/800, p95 31.44 ms, peak RSS 1,018.62 MiB. |
+| 2026-12-27 | E4 working tree after `0421afa` | 40 tuning questions (36 answerable) | Vector/keyword candidate limit 200 | Metrics exactly matched baseline: R@1 .5000, R@5 .7500, MRR .6019, leaks 0/800, p95 37.87 ms, peak RSS 1,020.22 MiB. |
 
 MRR uses the returned top-20 ranking. The 20 confirmation cases have not been opened by the evaluator or measured.
 
@@ -82,10 +85,11 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - E3 does not alter synthetic benchmark rows: `postgres_seed.seed()` writes one body chunk per record, and all 125 synthetic records are under 78 words. The importer skipped all 12 existing import-test files. Reject as not measurable on this tuning set; do not claim a retrieval gain.
 - E4 adjustment 1 (vector weight 2.0): en→ar remained R@5 .5556 / MRR .5614; overall MRR fell .0046. One focused order assertion changed (12 passed, 1 failed), so do not keep this setting.
 - E4 adjustment 2 (keyword weight 3.0, vector 1.25): focused search tests passed (13 passed), but all retrieval metrics matched baseline and en→ar did not improve.
+- E4 adjustment 3 (candidate limits 200 each, weights restored): focused search tests passed (13 passed); all retrieval metrics matched baseline. Reject and restore defaults after three attempts.
 
 ## Next action
 
-Test E4 adjustment 3 (vector and keyword candidates 200 each, weights restored) on tuning only; keep the 20 confirmation cases untouched.
+Restore E4 settings to baseline, run focused search tests, then inspect E5 model requirements. Keep confirmation cases untouched.
 
 ## Resume commands
 
