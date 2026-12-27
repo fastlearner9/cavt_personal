@@ -119,6 +119,8 @@ def _manifest_row(
     due_date: str = "",
     allowed_users: str = "",
     allowed_roles: str = "",
+    family: str = "",
+    language: str = "",
 ) -> dict[str, str]:
     return {
         "id": record_id,
@@ -136,6 +138,8 @@ def _manifest_row(
         "reply_required": "true" if reply_required else "",
         "allowed_users": allowed_users,
         "allowed_roles": allowed_roles,
+        "family": family,
+        "language": language,
     }
 
 
@@ -424,6 +428,52 @@ def test_imports_six_local_files_with_acl_versions_reply_and_hash_idempotence(
     with import_session_factory() as session:
         assert session.scalar(select(Document.id)) is None
         assert session.scalar(select(User.id)) is not None
+
+
+def test_import_reapplies_changed_family_language_metadata_for_same_file(
+    tmp_path: Path,
+    import_session_factory: sessionmaker[Session],
+) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "local.txt").write_text(
+        "Synthetic metadata update example.",
+        encoding="utf-8",
+    )
+    with import_session_factory.begin() as session:
+        owner = User(username="metadata-owner", password_hash="unused")
+        session.add(owner)
+        session.flush()
+        owner_id = owner.id
+
+    row = _manifest_row(
+        record_id="META-1",
+        source="shared",
+        path="shared/local.txt",
+        title="Synthetic metadata update",
+        family="family-one",
+        language="en",
+    )
+    _write_manifest(tmp_path, [row])
+    processor = _processor(import_session_factory, owner_id)
+    first_rows, errors, _unlisted = load_manifest(tmp_path)
+    assert errors == []
+    assert processor.process(first_rows, dry_run=False).imported == 1
+
+    row["family"] = "family-two"
+    row["language"] = "ar"
+    _write_manifest(tmp_path, [row])
+    changed_rows, errors, _unlisted = load_manifest(tmp_path)
+    assert errors == []
+    changed = processor.process(changed_rows, dry_run=False)
+    assert changed.imported == 1
+    assert changed.skipped == 0
+    assert changed.failed == 0
+    with import_session_factory() as session:
+        document = session.scalar(select(Document))
+        assert document is not None
+        assert document.family == "family-two"
+        assert document.language == "ar"
 
 
 def test_dry_run_extracts_without_persisting(

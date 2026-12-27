@@ -509,6 +509,8 @@ class FolderImportProcessor:
                     and existing.status == row.status
                     and existing.date == row.date
                     and existing.due_date == row.due_date
+                    and existing.family == row.family
+                    and existing.language == row.language
                     and existing.reply_required == row.reply_required
                     and supersedes_record_id == row.supersedes
                     and reply_record_id == row.reply_id

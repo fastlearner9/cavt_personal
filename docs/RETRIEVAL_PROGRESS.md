@@ -4,7 +4,7 @@
 
 - Branch: `feature/retrieval-v2`
 - Current commit at the start of the corpus-generator step: `1547fb1` (`Checkpoint bilingual synthetic corpus design`)
-- Latest committed checkpoint: `7d8fd3b` (`Generate bilingual synthetic retrieval corpus`)
+- Latest committed checkpoint before importer-evaluator work: `ee5c3a6` (`Checkpoint synthetic retrieval corpus`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
@@ -30,6 +30,8 @@
 - Evaluation will use a new temporary imported PostgreSQL database and the real folder importer, never the active imported DB. The generated corpus path is git-ignored; only generator and tuning questions are tracked, and confirmation content is not opened.
 - Corpus generator completed: 24 DOCX files and 60 unique tuning / 20 confirmation questions generated, with 15 cases per direction and explicit language/version targets. The corpus folder is git-ignored. Focused generator/importer/sample-file tests passed (11 passed); compileall and `git diff --check` passed. Confirmation content was not opened.
 - The importer now accepts optional `family` and `language` manifest columns, propagates them into ingestion metadata, and still accepts the existing full and legacy manifest formats. Corpus manifest parsing was verified by the focused test.
+- Added a tuning-only importer-backed evaluator targeting the separate `cavt_retrieval_v3` database. It refuses to reuse that database if it contains records outside this generated corpus, never drops databases, and keeps Gemini/translation disabled. Section hits are derived from numbered headings in authorized search results; ACL remains enforced by the existing search queries. Focused tests passed (13 passed); compileall and `git diff --check` passed.
+- New-corpus baseline is in progress. No database import or retrieval measurement has run yet. Before the run, the evaluator will import only the 24 synthetic files into the guarded separate database and read only `retrieval_v3_tuning.jsonl`.
 - Keep old and new confirmation cases untouched except for a kept-change confirmation run explicitly required by acceptance. Never read official or holdout content.
 - Next action: inspect the isolated PostgreSQL/importer options, then ingest this corpus and record the tuning-only document/section baseline.
 
@@ -45,7 +47,7 @@
 | E4 candidate counts and fusion | rejected and removed | Vector weight 2.0 slightly lowered overall MRR; keyword weight 3.0 and candidate limit 200 both matched baseline without weakest-direction gain. Candidate/fusion source is back at baseline. |
 | E5 small reranker | approved; planned after E0/E1/E3 | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
 | Revised synthetic corpus generator | kept | Generated 24 synthetic DOCX files and separate 60 unique tuning / 20 confirmation question sets (15 per direction). Documents have numbered chapters, repeated section headings, 16 tables each, and linked approved/draft versions. The corpus directory is git-ignored. Manifest family/language fields are optional and backward-compatible. Focused tests: 11 passed. |
-| New-corpus baseline | todo | Ingest through the actual folder importer and record document- and section-level recall@1/@5, MRR, leaks and latency before E0. |
+| New-corpus baseline | running | Evaluator and database-isolation guard are implemented and focused tests passed. Next run `make retrieval-corpus-eval`; it imports only the synthetic corpus into `cavt_retrieval_v3` and reads the 60-case tuning split. No confirmation or official content is used. |
 | E0 heading/context/link experiment | todo | Heading-based chunks with chapter/section context and links between paired Arabic/English sections. |
 | E1 context-header rerun | todo | Rerun on the new importer-backed synthetic corpus, one experiment at a time. |
 | E3 chunking rerun | todo | Rerun on long synthetic docs so heading/sentence chunking is exercised. |
@@ -108,13 +110,14 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 
 ## Next action
 
-Inspect safe isolated-database options, ingest the generated corpus through the real importer without altering the active imported dataset, then record document- and section-level tuning baseline. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all confirmation and official data untouched.
+Run `make retrieval-corpus-eval` to import the generated synthetic corpus into the guarded separate database and record the 60-case document/section tuning baseline. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all confirmation and official data untouched.
 
 ## Resume commands
 
 - Restore local evaluation database: `sudo env HOME=/home/yocto docker compose up -d postgres`
 - Current tuning retrieval baseline: `make retrieval-eval`
 - Regenerate the isolated synthetic corpus/question files: `make retrieval-corpus`
+- Import into the isolated benchmark DB and measure tuning baseline: `make retrieval-corpus-eval`
 - Explicit confirmation run, only after a change is kept on tuning: `make retrieval-eval RETRIEVAL_SPLIT=confirmation`
 - Translation measurement (synthetic tuning cases only): `make retrieval-eval RETRIEVAL_SETUP=translation`
 - Tuning answer-quality check: `make eval`
