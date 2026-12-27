@@ -5,17 +5,18 @@
 - Branch: `feature/retrieval-v2`
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
-- Blocker handoff commit before this update: `23a909b`
+- Latest handoff commit before resuming: `72360ba`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 evaluator and case files are committed. Focused safe tests passed (18 passed); no DB-backed evaluation has run.
-- Next action: the user was unavailable to run or confirm the PostgreSQL command. Wait for the user to start PostgreSQL, then run `make retrieval-eval` on tuning only. Do not read or evaluate the confirmation split during tuning.
+- PostgreSQL connectivity check now passes (`SELECT 1` only); no sudo credentials were used.
+- Next action: run `make retrieval-eval` on tuning only and record the fresh baseline. Do not read or evaluate the confirmation split during tuning.
 
 ## Experiment status
 
 | Experiment / task | Status | Notes |
 |---|---|---|
-| Phase 0 evaluator and synthetic dataset | blocked before baseline | Added recall@1, recall@5, MRR, all four direction groups, leak checks, p95, peak RSS, 40 tuning cases, and 20 separate confirmation cases. The confirmation split is not read by tuning runs. PostgreSQL port 5433 is unavailable. |
+| Phase 0 evaluator and synthetic dataset | running | Added recall@1, recall@5, MRR, all four direction groups, leak checks, p95, peak RSS, 40 tuning cases, and 20 separate confirmation cases. PostgreSQL connectivity is available; baseline has not yet been measured. Confirmation split remains unused. |
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
 | E1 context header | todo | |
 | E2 Arabic lexical search | todo | |
@@ -36,12 +37,12 @@
 | Prior session; exact date not recorded | `078e1ae` | 10 synthetic cross-language questions | Current | Recall@5 0.30, MRR 0.25, 0 leaks. |
 | Prior session; exact date not recorded | `665c10d` | 10 synthetic cross-language questions | Translation | Recall@5 0.70, MRR 0.47; Arabic 0.80, English 0.60; search p95 1,089 ms; 0 leaks. |
 
-These are historical measurements from the previous work session. No fresh Phase 0 baseline has been run in this handoff.
+These are historical measurements from the previous work session. The fresh Phase 0 tuning baseline is now in progress.
 
 ## Tried and blocked
 
 - Translation improved the earlier ten-case cross-language measurement, but that sample did not meet the 95% target and was not a held-aside confirmation set.
-- A repeat translation evaluation stopped before evaluation because PostgreSQL port 5433 refused a connection. `make doctor` reported Docker access requires interactive sudo. The exact recovery command is `sudo env HOME=/home/yocto docker compose up -d postgres`.
+- A repeat translation evaluation in the previous session stopped before evaluation because PostgreSQL port 5433 refused a connection. In this turn, a read-only `SELECT 1` connectivity check passed.
 - The existing full `make test` suite includes tests that read held-out examples from combined evaluation manifests. To honor the no-holdout rule, it was not run; focused tests that do not access those manifests passed.
 - No model weights were downloaded. Model work requires renewed license, artifact-size, and disk-space checks and user approval before any download.
 
@@ -56,6 +57,5 @@ These are historical measurements from the previous work session. No fresh Phase
 
 ## Waiting on
 
-- User action: run `sudo env HOME=/home/yocto docker compose up -d postgres` and confirm when PostgreSQL is ready. The user was unavailable at the confirmation prompt. Do not start DB-backed evaluation before confirmation.
 - Explicit approval before downloading any third-party model weights.
 - User-authored official-data questions and expected IDs, if official-data evaluation is later authorized. This agent must not read the official files.
