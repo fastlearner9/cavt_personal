@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.ai import AnswerGenerationError
+from app.ai.query_translation import GeminiQueryTranslationRateLimited
 from app.api.dependencies import (
     get_answer_orchestration_service,
     get_filing_workflow_service,
@@ -87,6 +88,11 @@ def ask(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Answer generation failed.",
+        ) from None
+    except GeminiQueryTranslationRateLimited:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Gemini rate limited query translation; stop and retry later.",
         ) from None
     except SQLAlchemyError:
         raise HTTPException(

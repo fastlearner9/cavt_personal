@@ -11,10 +11,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.ai.search import AIQueryEmbeddingAdapter
+from app.ai.query_translation import create_query_translation_adapter
 from app.auth import document_access_condition
+from app.config import settings
 from app.models import Chunk, Document
 from app.text_normalization import arabic_search_aliases, normalize_arabic
-from app.config import settings
 
 
 SEARCH_EMBEDDING_DIMENSION = 384
@@ -57,14 +58,29 @@ class SearchService(Protocol):
         ...
 
 
+class QueryTranslationService(Protocol):
+    def translate(
+        self,
+        question: str,
+        *,
+        source_language: str,
+        target_language: str,
+    ) -> str | None:
+        ...
+
+
 class DocumentSearchService:
     def __init__(
         self,
         session: Session,
         embedding_adapter: AIQueryEmbeddingAdapter,
+        query_translator: QueryTranslationService | None = None,
     ) -> None:
         self._session = session
         self._embedding_adapter = embedding_adapter
+        self._query_translator = (
+            query_translator or create_query_translation_adapter()
+        )
 
     def search(
         self,
@@ -84,8 +100,41 @@ class DocumentSearchService:
             vector_retrieval_limit=vector_retrieval_limit,
             keyword_retrieval_limit=keyword_retrieval_limit,
         )
+        original = self._search_one(
+            normalized_query,
+            user_id=user_id,
+            retrieval_limit=offset + limit,
+            vector_retrieval_limit=vector_retrieval_limit,
+            keyword_retrieval_limit=keyword_retrieval_limit,
+        )
+        translation = self._translated_query(normalized_query)
+        if (
+            translation is not None
+            and translation.casefold() != normalized_query.casefold()
+        ):
+            translated = self._search_one(
+                translation,
+                user_id=user_id,
+                retrieval_limit=offset + limit,
+                vector_retrieval_limit=vector_retrieval_limit,
+                keyword_retrieval_limit=keyword_retrieval_limit,
+            )
+            fused = self._fuse_search_rankings((original, translated))
+        else:
+            fused = original
+        return fused[offset : offset + limit]
+
+    def _search_one(
+        self,
+        query: str,
+        *,
+        user_id: int,
+        retrieval_limit: int,
+        vector_retrieval_limit: int,
+        keyword_retrieval_limit: int,
+    ) -> list[DocumentSearchResult]:
         query_embedding = self._validated_embedding(
-            self._embedding_adapter.embed_query(normalized_query)
+            self._embedding_adapter.embed_query(query)
         )
         vector_rows = self._vector_search(
             user_id=user_id,
@@ -94,7 +143,7 @@ class DocumentSearchService:
         )
         keyword_rows = self._keyword_search(
             user_id=user_id,
-            query=normalized_query,
+            query=query,
             retrieval_limit=keyword_retrieval_limit,
         )
         fused = self._fuse_rankings(vector_rows, keyword_rows)
@@ -108,7 +157,47 @@ class DocumentSearchService:
             < settings.abstention_min_rrf_score
         ):
             fused = []
-        return fused[offset : offset + limit]
+        return fused[:retrieval_limit]
+
+    def _translated_query(self, query: str) -> str | None:
+        if self._query_translator is None:
+            return None
+        source_language = (
+            "ar"
+            if re.search(r"[\u0600-\u06ff]", query)
+            else "en"
+        )
+        target_language = "en" if source_language == "ar" else "ar"
+        return self._query_translator.translate(
+            query,
+            source_language=source_language,
+            target_language=target_language,
+        )
+
+    @staticmethod
+    def _fuse_search_rankings(
+        rankings: Sequence[Sequence[DocumentSearchResult]],
+    ) -> list[DocumentSearchResult]:
+        scores: dict[int, float] = {}
+        results: dict[int, DocumentSearchResult] = {}
+        for ranking in rankings:
+            for rank, result in enumerate(ranking, start=1):
+                results.setdefault(result.chunk_id, result)
+                scores[result.chunk_id] = (
+                    scores.get(result.chunk_id, 0.0)
+                    + 1.0 / (RRF_K + rank)
+                )
+        ordered_ids = sorted(scores, key=lambda chunk_id: (-scores[chunk_id], chunk_id))
+        return [
+            DocumentSearchResult(
+                chunk_id=chunk_id,
+                document_id=results[chunk_id].document_id,
+                page_number=results[chunk_id].page_number,
+                text=results[chunk_id].text,
+                relevance_score=scores[chunk_id],
+            )
+            for chunk_id in ordered_ids
+        ]
 
     @staticmethod
     def _validate_search_parameters(

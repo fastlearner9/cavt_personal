@@ -193,6 +193,10 @@ def _evaluate_synthetic(setup: str) -> dict[str, Any]:
         raise RuntimeError("Retrieval evaluation requires HF_HUB_OFFLINE=1.")
     if settings.database_url is None:
         raise RuntimeError("Retrieval evaluation requires DATABASE_URL.")
+    if setup == "translation" and not settings.effective_gemini_enabled:
+        raise RuntimeError(
+            "Translation evaluation requires Gemini enabled for synthetic data."
+        )
     original_url = settings.database_url
     old_dataset = settings.cavt_dataset
     old_demo_mode = settings.demo_mode
@@ -227,7 +231,11 @@ def _evaluate_synthetic(setup: str) -> dict[str, Any]:
                     session,
                     MultilingualE5QueryEmbeddingAdapter(),
                 )
-                for question in questions:
+                for index, question in enumerate(questions):
+                    if setup == "translation" and index:
+                        time.sleep(
+                            60.0 / settings.gemini_requests_per_minute + 0.1
+                        )
                     _record_search(
                         session=session,
                         search_service=search_service,
@@ -423,6 +431,10 @@ def run(setup: str) -> dict[str, Any]:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--setup", choices=("current", "translation"), default="current")
+    parser.add_argument(
+        "--setup",
+        choices=("current", "translation"),
+        default="current",
+    )
     args = parser.parse_args()
     print(json.dumps(run(args.setup), ensure_ascii=False))

@@ -19,6 +19,7 @@ from app.services.document_search import (
 )
 from app.services.local_demo_search import LocalDemoSearchService
 from app.ai.search_e5 import MultilingualE5QueryEmbeddingAdapter
+from app.ai.query_translation import GeminiQueryTranslationRateLimited
 
 
 router = APIRouter(prefix="/search", tags=["search"])
@@ -69,6 +70,11 @@ def search_documents(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="The query embedding could not be generated.",
+        ) from None
+    except GeminiQueryTranslationRateLimited:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Gemini rate limited query translation; stop and retry later.",
         ) from None
     except SQLAlchemyError:
         raise HTTPException(

@@ -230,6 +230,25 @@ class GeminiAnswerGenerationAdapter:
                 time.sleep(wait_seconds)
             self._last_request_at[self._model] = time.monotonic()
 
+    def try_pace_request(self) -> bool:
+        interval = 60.0 / self._requests_per_minute
+        with self._request_lock:
+            now = time.monotonic()
+            with self._cooldown_lock:
+                if self._cooldowns.get(self._model, 0.0) > now:
+                    return False
+            previous = self._last_request_at.get(self._model)
+            if previous is not None and now - previous < interval:
+                return False
+            self._last_request_at[self._model] = now
+            return True
+
+    def pause_after_rate_limit(self, retry_after_seconds: float) -> None:
+        with self._cooldown_lock:
+            self._cooldowns[self._model] = (
+                time.monotonic() + retry_after_seconds
+            )
+
     @staticmethod
     def _retry_after_seconds(response: httpx.Response) -> float:
         value = response.headers.get("Retry-After")

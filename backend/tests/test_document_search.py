@@ -655,3 +655,88 @@ def test_search_rejects_invalid_query_embeddings(
             service.search("query", user_id=1)
     finally:
         session.close()
+
+
+def test_cross_language_search_fuses_rankings_without_crossing_acl(
+    search_session_factory: sessionmaker[Session],
+) -> None:
+    user_id, _ = _create_user(search_session_factory, "translation-search-user")
+    other_user_id, _ = _create_user(
+        search_session_factory,
+        "translation-search-other",
+    )
+    original_document_id = _create_document(
+        search_session_factory,
+        owner_id=other_user_id,
+        record_id="ORIGINAL-QUERY",
+    )
+    translated_document_id = _create_document(
+        search_session_factory,
+        owner_id=other_user_id,
+        record_id="TRANSLATED-QUERY",
+    )
+    hidden_document_id = _create_document(
+        search_session_factory,
+        owner_id=other_user_id,
+        record_id="HIDDEN-QUERY",
+    )
+    _create_chunk(
+        search_session_factory,
+        original_document_id,
+        text="original question evidence",
+        embedding=_vector(1),
+    )
+    _create_chunk(
+        search_session_factory,
+        translated_document_id,
+        text="translated question evidence",
+        embedding=_vector(1),
+    )
+    _create_chunk(
+        search_session_factory,
+        hidden_document_id,
+        text="translated question restricted evidence",
+        embedding=_vector(1),
+    )
+    _grant_direct_read(search_session_factory, user_id, original_document_id)
+    _grant_direct_read(search_session_factory, user_id, translated_document_id)
+
+    class FixedTranslator:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str, str]] = []
+
+        def translate(
+            self,
+            query: str,
+            *,
+            source_language: str,
+            target_language: str,
+        ) -> str:
+            self.calls.append((query, source_language, target_language))
+            return "translated question"
+
+    translator = FixedTranslator()
+    embedding_adapter = FixedQueryEmbeddingAdapter(_vector(1))
+    session = search_session_factory()
+    try:
+        results = DocumentSearchService(
+            session,
+            embedding_adapter,
+            query_translator=translator,
+        ).search(
+            "original question",
+            user_id=user_id,
+            limit=5,
+        )
+    finally:
+        session.close()
+
+    assert {result.document_id for result in results} == {
+        original_document_id,
+        translated_document_id,
+    }
+    assert translator.calls == [("original question", "en", "ar")]
+    assert embedding_adapter.queries == [
+        "original question",
+        "translated question",
+    ]

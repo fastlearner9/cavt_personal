@@ -159,8 +159,10 @@ in the same source. `kind` is the business document kind (for example,
 in the ACL fields with semicolons. The names must already exist in the base
 database. Scanned PDFs use local Poppler and Tesseract with Arabic and English
 language data. Set up those local tools before importing scanned files.
-No file content is sent to Gemini, Azure, or another external service; E5
-embeddings also run locally in offline mode.
+Imported file content is not sent to Gemini, Azure, or another external
+service; query text is sent to Gemini only when cross-language search is
+enabled and imported-data external processing has been explicitly approved.
+E5 embeddings also run locally in offline mode.
 
 To serve the imported database, set `CAVT_DATASET=imported` in the root `.env`
 and restart Compose. Imported data uses extractive answers and local Tesseract
@@ -235,6 +237,16 @@ Keyword matching uses PostgreSQL's built-in `simple` text-search configuration
 over `chunks.normalized_text`. It does not provide English or Arabic stemming;
 token recognition depends on the database's text-search parser.
 `POST /api/search` returns authorized ranked results to authenticated callers.
+Set `CROSS_LANGUAGE_SEARCH_ENABLED=true` to optionally translate each query to
+the other language with Gemini, search both versions using the same ACL-filtered
+retrieval queries, and merge the rankings before answer reranking. Translation
+does not generate answers; it preserves IDs, names, dates, and numbers, is
+cached per question, and falls back to the original query on timeout or an
+unavailable request slot. It requires `GEMINI_ENABLED=true` and a configured
+key. For imported data it is disabled unless
+`IMPORTED_DATA_EXTERNAL_PROCESSING_APPROVED=true`; imported files are never
+included in translation requests. Keep the flag false to use one-language
+retrieval.
 When `DEMO_MODE=true`, this route uses the local Unicode lexical matcher instead
 of the production embedding adapter. The local matcher is for synthetic demo
 data only and is not a semantic search substitute.
