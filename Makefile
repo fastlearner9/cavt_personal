@@ -1,4 +1,4 @@
-.PHONY: synthetic import import-remove doctor sample-files eval eval-check eval-legacy eval-audit eval-phase3 browser-test load-test bootstrap-test live-eval live-load live-browser test demo docker-up docker-down
+.PHONY: synthetic import import-remove doctor sample-files eval eval-check eval-legacy eval-audit eval-phase3 retrieval-eval browser-test load-test bootstrap-test live-eval live-load live-browser test demo docker-up docker-down
 
 BACKEND_PYTHON := .venv/bin/python
 
@@ -40,6 +40,13 @@ eval-legacy eval-phase3:
 
 eval-audit:
 	cd backend && $(BACKEND_PYTHON) -m app.eval_audit
+
+retrieval-eval:
+	$(MAKE) import DIR=incoming/incoming-test
+	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
+		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=$(if $(filter translation,$(RETRIEVAL_SETUP)),true,false) \
+		ANSWER_MODE=extractive CROSS_LANGUAGE_SEARCH_ENABLED=$(if $(filter translation,$(RETRIEVAL_SETUP)),true,false) \
+		$(BACKEND_PYTHON) -m app.retrieval_evaluate --setup $(if $(RETRIEVAL_SETUP),$(RETRIEVAL_SETUP),current)
 
 browser-test:
 	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \

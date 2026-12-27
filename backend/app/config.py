@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     answer_mode: str = "extractive"
     gemini_enabled: bool = False
     gemini_requests_per_minute: int = Field(default=10, ge=1, le=10)
+    cross_language_search_enabled: bool = False
     embedding_mode: str = "disabled"
     abstention_min_rrf_score: float = 0.016
     ingestion_mode: str = "mock"

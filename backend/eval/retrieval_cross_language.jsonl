@@ -1,0 +1,10 @@
+{"id":"XL-AR-EN-01","language":"ar","query":"ما قواعد إيداع تقرير إكمال التدريب؟","expected_document_ids":["SYN-003"],"user":"staff"}
+{"id":"XL-AR-EN-02","language":"ar","query":"ما الذي اتفقت عليه مؤسسة الشريك مع مكتب البرامج؟","expected_document_ids":["SYN-121"],"user":"staff"}
+{"id":"XL-AR-EN-03","language":"ar","query":"هل أكد الشريك استلام تقويم المراجعة وقبول مواعيد التقارير؟","expected_document_ids":["SYN-123"],"user":"staff"}
+{"id":"XL-AR-EN-04","language":"ar","query":"ما قاعدة تصنيف تقرير التدريب في دليل الإيداع؟","expected_document_ids":["SYN-118"],"user":"staff"}
+{"id":"XL-AR-EN-05","language":"ar","query":"ما الذي اشترطته النسخة السابقة من إجراء المشتريات؟","expected_document_ids":["SYN-125"],"user":"staff"}
+{"id":"XL-EN-AR-01","language":"en","query":"What reference number is listed for the safety inspection record?","expected_document_ids":["SYN-004"],"user":"staff"}
+{"id":"XL-EN-AR-02","language":"en","query":"What is the reference number of the vehicle use record?","expected_document_ids":["SYN-010"],"user":"staff"}
+{"id":"XL-EN-AR-03","language":"en","query":"Which department owns the visitor access record?","expected_document_ids":["SYN-013"],"user":"staff"}
+{"id":"XL-EN-AR-04","language":"en","query":"What reference number is listed in the travel authorization record?","expected_document_ids":["SYN-016"],"user":"staff"}
+{"id":"XL-EN-AR-05","language":"en","query":"What did the review meeting confirm about quarterly service summaries?","expected_document_ids":["SYN-122"],"user":"staff"}
