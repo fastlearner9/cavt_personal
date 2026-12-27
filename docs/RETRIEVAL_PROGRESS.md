@@ -6,7 +6,7 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before restoring migration history: `e537581`
+- Latest progress checkpoint before rerunning E3 evaluation: `309a8ba`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
@@ -16,8 +16,8 @@
 - Existing chunking is page-level fixed 300-word windows with no overlap and no sentence or heading awareness.
 - E3 will keep the 300-word ceiling, pack sentence units, bind short heading-like lines to the following text, and add a small 30-word overlap at chunk boundaries.
 - Implemented sentence-boundary chunk packing, short heading-to-text attachment, and 30-word overlap under the existing 300-word maximum. Focused offline ingestion tests passed (9 passed).
-- E3 tuning evaluation did not start: the earlier E2 migration had already been applied to the separate imported database. Removing its revision file made Alembic fail with "Can't locate revision identified by '7ad3c4e91f26'". No evaluation questions ran.
-- Next action: restore the applied migration file for migration-chain compatibility, then rerun the tuning-only E3 evaluation. The trigram runtime code remains removed; keep confirmation cases untouched.
+- Restored migration revision `7ad3c4e91f26`; Alembic now reports it as the imported database head. Runtime trigram search code remains removed. The first evaluation attempt did not run questions.
+- Next action: rerun `make retrieval-eval` on tuning only with E3; keep confirmation cases untouched.
 
 ## Experiment status
 
@@ -26,7 +26,7 @@
 | Phase 0 evaluator and synthetic dataset | kept | Added recall@1, recall@5, MRR, all four direction groups, leak checks, p95, peak RSS, 40 tuning cases, and 20 separate confirmation cases. Current baseline recorded below. Confirmation split remains unused. |
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
 | E1 context header | removed | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It failed the acceptance threshold and was reverted. No confirmation run. |
-| E2 Arabic lexical search | rejected; runtime removed, applied migration retained | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Runtime/test code is removed. Alembic requires the migration file because its revision was applied to the imported DB. |
+| E2 Arabic lexical search | rejected; runtime removed, applied migration retained | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Runtime/test code is removed. The applied migration remains in history so Alembic can resolve the imported DB head. |
 | E3 heading/sentence chunking | running | Implemented sentence-boundary packing, attachment of short heading-like lines to following text, the same 300-word maximum, and 30-word overlap. Focused offline ingestion tests passed (9 passed); tuning evaluation pending. |
 | E4 candidate counts and fusion | todo | |
 | E5 small reranker | todo | Verify license, size, revision, free space, and obtain approval before download. |
@@ -76,7 +76,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 
 ## Next action
 
-Restore the E2 migration file required by the imported DB's Alembic history, then rerun `make retrieval-eval` on tuning only with E3. Keep the 20 confirmation cases untouched.
+Restore the E2 migration file required by the imported DB's Alembic history, then reRun `make retrieval-eval` on tuning only with E3. Keep the 20 confirmation cases untouched.
 
 ## Resume commands
 
