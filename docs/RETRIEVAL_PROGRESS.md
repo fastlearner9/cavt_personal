@@ -6,14 +6,14 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before E2 adjustment 3: `b6d24d5`
+- Latest progress checkpoint before E2 removal: `a79ee22`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
 - E1 tuning run completed and its code was removed because it failed acceptance. The 20 confirmation cases remain unused.
 - After removal, focused ingestion/persistence tests passed (19 passed); no E1 code remains in the worktree.
-- E2 threshold-0.3 tuning run completed. It improved ar→ar MRR but did not improve the weakest direction, en→ar. This is the third and final allowed adjustment.
-- Next action: test only a transaction-local threshold of 0.1, then accept or remove E2; do not read the confirmation split.
+- E2’s final adjustment (threshold 0.1) worsened overall recall@5 and en→ar recall@5 substantially. E2 is rejected after the three allowed adjustments.
+- Next action: remove E2 source, test, and migration changes; keep this progress history. Do not read the confirmation split.
 
 ## Experiment status
 
@@ -22,7 +22,7 @@
 | Phase 0 evaluator and synthetic dataset | kept | Added recall@1, recall@5, MRR, all four direction groups, leak checks, p95, peak RSS, 40 tuning cases, and 20 separate confirmation cases. Current baseline recorded below. Confirmation split remains unused. |
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
 | E1 context header | removed | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It failed the acceptance threshold and was reverted. No confirmation run. |
-| E2 Arabic lexical search | running; adjustment 3/3 | Added a `pg_trgm` GIN expression index and word-similarity candidate list; normalization is consistent for new ingested text and queries. Every trigram search query applies `_eligible_chunk_filters(user_id)`. Threshold 0.3 raised overall MRR to .6485 and ar→ar MRR to .6620, but en→ar stayed at baseline (R@5 .5556, MRR .5614), so the weakest direction still did not improve. |
+| E2 Arabic lexical search | rejected; removal in progress | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. No confirmation cases were read. Remove E2 source/config/migration/test changes. |
 | E3 heading/sentence chunking | todo | |
 | E4 candidate counts and fusion | todo | |
 | E5 small reranker | todo | Verify license, size, revision, free space, and obtain approval before download. |
@@ -48,6 +48,7 @@
 | 2026-12-27 | E2 working tree after `62e4bd3` | 40 tuning questions (36 answerable) | E2 by direction, trigram weight 1.0 | ar→ar: R@1 .3333, R@5 .7778, MRR .4907, p95 57.02 ms; en→en: .7778, 1.0000, .8889, 29.50 ms; ar→en: .3333, .6667, .4815, 56.83 ms; en→ar: .5556, .5556, .5614, 25.39 ms. All directions: 0 leaks. |
 | 2026-12-27 | E2 working tree after `178a6a0` | 40 tuning questions (36 answerable) | E2, trigram weight 3.0 | Overall R@1 .5000, R@5 .7500, MRR@20 .6103, leaks 0/800, p95 45.16 ms, peak RSS 1,018.68 MiB. No direction met minimum gain. |
 | 2026-12-27 | E2 working tree after `b6d24d5` | 40 tuning questions (36 answerable) | E2, weight 1.0, threshold 0.3 | Overall R@1 .5556, R@5 .7500, MRR@20 .6485, leaks 0/800, p95 45.01 ms, peak RSS 1,020.88 MiB. en→ar unchanged from baseline; no direction met the required weakest-direction gain. |
+| 2026-12-27 | E2 working tree after `a79ee22` | 40 tuning questions (36 answerable) | E2, weight 1.0, threshold 0.1 | Overall R@1 .5000, R@5 .6944, MRR@20 .5868, leaks 0/800, p95 45.44 ms, peak RSS 1,020.82 MiB. en→ar R@5 .3333 / MRR .3392, materially worse than baseline. |
 
 MRR uses the returned top-20 ranking. The 20 confirmation cases have not been opened by the evaluator or measured.
 
@@ -64,6 +65,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - E2 first tuning result: en→ar remained the weakest direction at R@5 .5556 / MRR .5614; no direction improved by R@5 +.05 or MRR +.05. Failure stages were the same nine case IDs as the baseline. No leaks; p95 46.33 ms.
 - E2 adjustment 1 (trigram weight 3.0): no recall change; overall MRR .6103 versus baseline .6019, still below the required +.05. The same nine retrieval failures remained.
 - E2 adjustment 2 (transaction-local threshold 0.3, weight reset to 1.0): ar→ar MRR improved to .6620, while en→ar remained unchanged at R@5 .5556 / MRR .5614. Overall R@5 remained .7500, no leaks, and p95 was 45.01 ms. This does not satisfy the weakest-direction acceptance criterion.
+- E2 adjustment 3 (threshold 0.1): overall R@5 fell to .6944 and en→ar R@5/MRR fell to .3333/.3392. Reject and remove the experiment. No confirmation evaluation was run.
 - E2 focused tests passed (30 passed). Full tests/eval were not run because they read holdout-containing manifests.
 
 ## Resume commands
