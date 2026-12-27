@@ -5,6 +5,7 @@
 - Branch: `feature/retrieval-v2`
 - Current commit at the start of the corpus-generator step: `1547fb1` (`Checkpoint bilingual synthetic corpus design`)
 - Latest committed checkpoint before importer-evaluator work: `ee5c3a6` (`Checkpoint synthetic retrieval corpus`)
+- Current committed evaluator checkpoint: `936c29f` (`Measure retrieval on imported synthetic corpus`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
