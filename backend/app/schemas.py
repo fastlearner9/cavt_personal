@@ -48,6 +48,7 @@ class DocumentPageIngestion(BaseModel):
 class DocumentChunkIngestion(BaseModel):
     chunk_id: str = Field(min_length=1)
     page_number: int = Field(gt=0)
+    locator: str | None = Field(default=None, max_length=1024)
     original_text: str
     normalized_text: str
     embedding: EmbeddingVector

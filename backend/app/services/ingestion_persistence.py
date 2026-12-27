@@ -446,6 +446,7 @@ class DocumentIngestionPersistenceService:
                     embedding_384=list(chunk.embedding),
                     embedding_model=chunk.embedding_model,
                     weak_ocr=chunk.weak_ocr,
+                    locator=chunk.locator,
                 )
             )
         session.add_all(chunks)

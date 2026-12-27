@@ -22,17 +22,18 @@ def test_target_database_is_distinct_from_source_and_active_imported_database() 
         "postgresql+psycopg://cavt@localhost:5433/cavt_test_imported"
     )
 
-    target_url = _database_url(source_url, active_imported_url)
+    target_url = _database_url(source_url, active_imported_url, "e0")
 
-    assert target_url.database == "cavt_retrieval_v3"
+    assert target_url.database == "cavt_retrieval_v3_e0"
     assert target_url.host == source_url.host
     assert target_url.port == source_url.port
     with pytest.raises(RuntimeError, match="overlaps an active dataset"):
         _database_url(
             source_url,
             SecretStr(
-                "postgresql+psycopg://cavt@localhost:5433/cavt_retrieval_v3"
+                "postgresql+psycopg://cavt@localhost:5433/cavt_retrieval_v3_e0"
             ),
+            "e0",
         )
 
 
@@ -69,7 +70,8 @@ def test_section_rank_extracts_generated_section_numbers_from_results() -> None:
         ),
     ]
 
-    assert _rank_sections(results, {7: ("SYNTHETIC-1", "family-key")}) == [
-        "family-key/1.1",
-        "family-key/2.3",
-    ]
+    assert _rank_sections(
+        results,
+        {7: ("SYNTHETIC-1", "family-key")},
+        {1: "1.1", 2: "2.3"},
+    ) == ["family-key/1.1", "family-key/2.3"]

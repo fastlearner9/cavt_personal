@@ -7,6 +7,7 @@
 - Latest committed checkpoint before importer-evaluator work: `ee5c3a6` (`Checkpoint synthetic retrieval corpus`)
 - Current committed evaluator checkpoint before baseline run: `a7c9364` (`Checkpoint importer retrieval baseline run`)
 - Current committed baseline checkpoint before E0: `8a79292` (`Record imported corpus retrieval baseline`)
+- Current commit at the start of E0 implementation: `0fbfb48` (`Checkpoint E0 before implementation`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
@@ -35,7 +36,7 @@
 - Added a tuning-only importer-backed evaluator targeting the separate `cavt_retrieval_v3` database. It refuses to reuse that database if it contains records outside this generated corpus, never drops databases, and keeps Gemini/translation disabled. Section hits are derived from numbered headings in authorized search results; ACL remains enforced by the existing search queries. Focused tests passed (13 passed); compileall and `git diff --check` passed.
 - Baseline completed on `cavt_retrieval_v3`: 24 imported, 0 skipped/failed/low-confidence/no-permission rows; 60 tuning queries, 0/1,200 ACL leaks. Document recall@5 was 0.6333 overall; section recall@5 was 0.5667. No confirmation or official content was opened. E5 query/passages use the `query: ` / `passage: ` prefixes and inference ran with the local ONNX Runtime model. Transformers emitted its optional no-PyTorch warning; ONNX Runtime was available and used.
 - Baseline failure stages: document level had 22 misses (18 not retrieved in top 20, 4 ranked below top 5); section level had 26 misses (8 not retrieved in top 20, 18 ranked below top 5). Answer-check rejection is not part of this retrieval-only measurement.
-- E0 is in progress. The next code change is limited to heading-aware DOCX ingestion, chapter/section context, table text, and stable section locators; no confirmation cases will be used unless E0 meets all tuning acceptance rules.
+- E0 implementation is ready for measurement: DOCX ingestion now preserves numbered section boundaries, chapter/section context, tables, and stable locators. The existing baseline database stays unchanged; E0 uses separate `cavt_retrieval_v3_e0`. Focused tests passed (44 passed); compileall and `git diff --check` passed.
 - Keep old and new confirmation cases untouched except for a kept-change confirmation run explicitly required by acceptance. Never read official or holdout content.
 - Next action: implement E0 heading-based section chunks with chapter context, table text, stable section locators, and shared family/section keys across languages; rerun the tuning baseline before proceeding to E1.
 
@@ -52,7 +53,7 @@
 | E5 small reranker | approved; planned after E0/E1/E3 | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
 | Revised synthetic corpus generator | kept | Generated 24 synthetic DOCX files and separate 60 unique tuning / 20 confirmation question sets (15 per direction). Documents have numbered chapters, repeated section headings, 16 tables each, and linked approved/draft versions. The corpus directory is git-ignored. Manifest family/language fields are optional and backward-compatible. Focused tests: 11 passed. |
 | New-corpus baseline | measured | `make retrieval-corpus-eval` imported all 24 synthetic DOCX files into guarded database `cavt_retrieval_v3` and measured only the 60 tuning cases. Document R@5 .6333, section R@5 .5667, 0/1,200 leaks. |
-| E0 heading/context/link experiment | running | Implement heading-aware DOCX section chunks, preserve tables, add stable section locators, and use existing family/language fields to link paired sections. Rerun only the 60 tuning cases first. |
+| E0 heading/context/link experiment | running | Implementation and focused tests are complete (44 passed). Next run `make retrieval-corpus-eval RETRIEVAL_CORPUS_SETUP=e0` against a fresh separate database; only the 60 tuning cases are read. |
 | E1 context-header rerun | todo | Rerun on the new importer-backed synthetic corpus, one experiment at a time. |
 | E3 chunking rerun | todo | Rerun on long synthetic docs so heading/sentence chunking is exercised. |
 | E5 reranker | approved, not downloaded | User approved download after the E0/E1/E3 sequence. Keep pinned SHA `83724b76111049e596ff311a6970abc4d5319d72`; license/size already verified. |
@@ -118,7 +119,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 
 ## Next action
 
-Implement and measure E0 heading-based section chunks with chapter context, table text, stable section locators, and shared family/section keys across languages. Use only tuning for the first comparison; confirmation remains untouched unless E0 is kept. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all official data untouched.
+Measure E0 with `make retrieval-corpus-eval RETRIEVAL_CORPUS_SETUP=e0` using the 60 tuning cases. Keep the baseline database unchanged. Confirmation remains untouched unless E0 passes all tuning acceptance rules. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all official data untouched.
 
 ## Resume commands
 

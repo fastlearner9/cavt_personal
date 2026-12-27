@@ -98,6 +98,7 @@ def make_result(
     status: str = "success",
     text: str = "Original content.",
     page_number: int = 1,
+    locator: str | None = None,
 ) -> IngestionResult:
     return IngestionResult(
         status=status,
@@ -112,6 +113,7 @@ def make_result(
             DocumentChunkIngestion(
                 chunk_id=f"chunk-{page_number}",
                 page_number=page_number,
+                locator=locator,
                 original_text=text,
                 normalized_text=text.lower(),
                 embedding=[0.25] * 384,
@@ -160,7 +162,7 @@ def test_persists_document_pages_chunks_and_audit_atomically(
 
     document_id = service.persist(
         make_request(),
-        make_result(),
+        make_result(locator="1.1"),
         owner_id=owner_id,
     )
 
@@ -188,6 +190,7 @@ def test_persists_document_pages_chunks_and_audit_atomically(
     assert len(chunks) == 1
     assert chunks[0].page_number == 1
     assert chunks[0].chunk_index == 0
+    assert chunks[0].locator == "1.1"
     assert chunks[0].original_text == "Original content."
     assert chunks[0].normalized_text == "original content."
     assert chunks[0].embedding is None

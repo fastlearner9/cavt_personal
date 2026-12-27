@@ -1,3 +1,4 @@
+import argparse
 import json
 import math
 import os
@@ -19,7 +20,7 @@ from app.auth import document_access_condition
 from app.config import BACKEND_DIR, settings
 from app.database import get_engine, get_session_factory
 from app.folder_import import _run_import, load_manifest
-from app.models import Document, User
+from app.models import Chunk, Document, User
 from app.services.document_search import (
     DocumentSearchResult,
     DocumentSearchService,
@@ -28,7 +29,13 @@ from app.services.document_search import (
 
 CORPUS_ROOT = BACKEND_DIR.parent / "incoming" / "retrieval-v3-synthetic"
 TUNING_PATH = BACKEND_DIR / "eval" / "retrieval_v3_tuning.jsonl"
-TARGET_DATABASE_NAME = "cavt_retrieval_v3"
+SETUP_DATABASES = {
+    "current": "cavt_retrieval_v3",
+    "e0": "cavt_retrieval_v3_e0",
+    "e1": "cavt_retrieval_v3_e1",
+    "e3": "cavt_retrieval_v3_e3",
+    "e5": "cavt_retrieval_v3_e5",
+}
 ROLE_USERS = {
     "staff": "cavt-staff",
     "reviewer": "cavt-reviewer",
@@ -122,7 +129,11 @@ class RankMetrics:
 def _database_url(
     base_url: URL,
     configured_imported_url: SecretStr | None,
+    setup: str,
 ) -> URL:
+    target_database_name = SETUP_DATABASES.get(setup)
+    if target_database_name is None:
+        raise ValueError(f"Unknown retrieval corpus setup: {setup}")
     if not base_url.database:
         raise RuntimeError("DATABASE_URL must name the source database.")
     if base_url.drivername in {"postgres", "postgresql"}:
@@ -137,7 +148,7 @@ def _database_url(
     }:
         raise RuntimeError("The corpus benchmark database must be local.")
 
-    target_url = base_url.set(database=TARGET_DATABASE_NAME)
+    target_url = base_url.set(database=target_database_name)
     if configured_imported_url is None:
         active_imported_url = base_url.set(
             database=f"{base_url.database}_imported"
@@ -265,6 +276,7 @@ def _rank_documents(
 def _rank_sections(
     results: list[DocumentSearchResult],
     document_info: dict[int, tuple[str | None, str | None]],
+    chunk_locators: dict[int, str | None],
 ) -> list[str]:
     ranking: list[str] = []
     seen: set[str] = set()
@@ -275,7 +287,11 @@ def _rank_sections(
         _record_id, family = info
         if not family:
             continue
-        for section_number in SECTION_NUMBER.findall(result.text):
+        locator = chunk_locators.get(result.chunk_id)
+        section_numbers = (
+            [locator] if locator else SECTION_NUMBER.findall(result.text)
+        )
+        for section_number in section_numbers:
             section_id = f"{family}/{section_number}"
             if section_id not in seen:
                 ranking.append(section_id)
@@ -339,12 +355,26 @@ def _evaluate_questions(
                     ).where(Document.id.in_(document_ids))
                 ).all()
             }
+            chunk_locators = {
+                chunk_id: locator
+                for chunk_id, locator in session.execute(
+                    select(Chunk.id, Chunk.locator).where(
+                        Chunk.id.in_(
+                            {result.chunk_id for result in results}
+                        )
+                    )
+                ).all()
+            }
             leaked_hits = sum(
                 result.document_id not in accessible_ids
                 for result in results
             )
             document_ranking = _rank_documents(results, document_info)
-            section_ranking = _rank_sections(results, document_info)
+            section_ranking = _rank_sections(
+                results,
+                document_info,
+                chunk_locators,
+            )
             for level, ranking, expected in (
                 (
                     "documents",
@@ -385,7 +415,9 @@ def _peak_memory_mib() -> float:
     return peak / 1024
 
 
-def run() -> dict[str, Any]:
+def run(setup: str = "current") -> dict[str, Any]:
+    if setup not in SETUP_DATABASES:
+        raise ValueError(f"Unknown retrieval corpus setup: {setup}")
     if os.environ.get("HF_HUB_OFFLINE") != "1":
         raise RuntimeError("Corpus evaluation requires HF_HUB_OFFLINE=1.")
     if os.environ.get("TRANSFORMERS_OFFLINE") != "1":
@@ -399,10 +431,14 @@ def run() -> dict[str, Any]:
 
     expected_records = {(row.source, row.record_id) for row in rows}
     base_url = make_url(settings.database_url.get_secret_value())
-    target_url = _database_url(base_url, settings.imported_database_url)
-    if _database_exists(base_url, TARGET_DATABASE_NAME) and not _existing_target_is_safe(
-        target_url,
-        expected_records,
+    target_database_name = SETUP_DATABASES[setup]
+    target_url = _database_url(
+        base_url,
+        settings.imported_database_url,
+        setup,
+    )
+    if _database_exists(base_url, target_database_name) and not (
+        _existing_target_is_safe(target_url, expected_records)
     ):
         raise RuntimeError(
             "The isolated benchmark database contains records outside this corpus; "
@@ -449,7 +485,8 @@ def run() -> dict[str, Any]:
             )
         metrics = _evaluate_questions(questions)
         return {
-            "database": TARGET_DATABASE_NAME,
+            "database": target_database_name,
+            "setup": setup,
             "data_scope": "synthetic-only, imported by the folder importer",
             "import": {
                 "imported": import_report.imported,
@@ -478,4 +515,11 @@ def run() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    print(json.dumps(run(), ensure_ascii=False))
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--setup",
+        choices=tuple(SETUP_DATABASES),
+        default="current",
+    )
+    args = parser.parse_args()
+    print(json.dumps(run(args.setup), ensure_ascii=False))

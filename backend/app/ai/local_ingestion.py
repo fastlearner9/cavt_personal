@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import io
+import re
 import shutil
 import subprocess
 import tempfile
@@ -16,6 +17,8 @@ from app.schemas import (
     DocumentPageIngestion,
     IngestionResult,
 )
+
+SECTION_HEADING_PATTERN = re.compile(r"^\s*(\d+(?:\.\d+)+)\s+(.+)$")
 
 
 class LocalFixtureIngestionAdapter:
@@ -53,8 +56,12 @@ class LocalFixtureIngestionAdapter:
         path: Path,
         metadata: DocumentMetadata,
     ) -> IngestionResult:
+        section_chunks: list[tuple[str, str]] = []
         try:
-            pages = self._extract_pages(path)
+            if path.suffix.casefold() == ".docx":
+                pages, section_chunks = self._extract_docx(path)
+            else:
+                pages = self._extract_pages(path)
         except Exception as exc:
             raise AIIngestionError("Local fixture parsing failed.") from exc
 
@@ -67,21 +74,29 @@ class LocalFixtureIngestionAdapter:
             )
 
         weak_pages = sum(page.weak_ocr for page in pages)
-        chunk_texts: list[tuple[int, str, bool]] = []
-        for page in pages:
-            words = page.original_text.split()
-            if not words:
-                continue
-            for start in range(0, len(words), 300):
-                window = words[start : start + 300]
-                text = " ".join(window)
-                chunk_texts.append((page.page_number, text, page.weak_ocr))
+        chunk_texts: list[tuple[int, str, bool, str | None]] = []
+        if section_chunks:
+            chunk_texts.extend(
+                (1, text, False, locator)
+                for locator, text in section_chunks
+            )
+        else:
+            for page in pages:
+                words = page.original_text.split()
+                if not words:
+                    continue
+                for start in range(0, len(words), 300):
+                    window = words[start : start + 300]
+                    text = " ".join(window)
+                    chunk_texts.append(
+                        (page.page_number, text, page.weak_ocr, None)
+                    )
 
         embeddings = []
         if chunk_texts:
             try:
                 embeddings = self._embedding_adapter.embed_passages(
-                    [text for _, text, _ in chunk_texts]
+                    [text for _, text, _, _ in chunk_texts]
                 )
             except (OSError, RuntimeError, ValueError) as exc:
                 raise AIIngestionError(
@@ -96,13 +111,14 @@ class LocalFixtureIngestionAdapter:
             DocumentChunkIngestion(
                 chunk_id=str(uuid4()),
                 page_number=page_number,
+                locator=locator,
                 original_text=text,
                 normalized_text=text.casefold(),
                 embedding=embedding,
                 embedding_model=self._embedding_adapter.model_name,
                 weak_ocr=weak_ocr,
             )
-            for (page_number, text, weak_ocr), embedding in zip(
+            for (page_number, text, weak_ocr, locator), embedding in zip(
                 chunk_texts,
                 embeddings,
                 strict=True,
@@ -171,6 +187,86 @@ class LocalFixtureIngestionAdapter:
                 )
             ]
         raise AIIngestionError("Unsupported fixture file type.")
+
+    @staticmethod
+    def _extract_docx(
+        path: Path,
+    ) -> tuple[list[DocumentPageIngestion], list[tuple[str, str]]]:
+        try:
+            from docx import Document
+            from docx.oxml.table import CT_Tbl
+            from docx.oxml.text.paragraph import CT_P
+            from docx.table import Table
+            from docx.text.paragraph import Paragraph
+        except ImportError as exc:
+            raise AIIngestionError("python-docx is not installed.") from exc
+
+        document = Document(str(path))
+        page_text: list[str] = []
+        section_chunks: list[tuple[str, str]] = []
+        chapter_heading = ""
+        section_locator: str | None = None
+        section_heading = ""
+        section_body: list[str] = []
+
+        def finish_section() -> None:
+            if section_locator is None:
+                return
+            context = [item for item in (chapter_heading, section_heading) if item]
+            section_chunks.append(
+                (
+                    section_locator,
+                    "\n".join([*context, *section_body]).strip(),
+                )
+            )
+
+        for child in document.element.body.iterchildren():
+            if isinstance(child, CT_P):
+                paragraph = Paragraph(child, document)
+                text = paragraph.text.strip()
+                if not text:
+                    continue
+                page_text.append(text)
+                style_name = paragraph.style.name if paragraph.style else ""
+                if style_name == "Heading 1":
+                    finish_section()
+                    section_locator = None
+                    section_heading = ""
+                    section_body = []
+                    chapter_heading = text
+                elif style_name == "Heading 2":
+                    match = SECTION_HEADING_PATTERN.match(text)
+                    if match:
+                        finish_section()
+                        section_locator = match.group(1)
+                        section_heading = text
+                        section_body = []
+                    elif section_locator is not None:
+                        section_body.append(text)
+                elif section_locator is not None:
+                    section_body.append(text)
+            elif isinstance(child, CT_Tbl):
+                table = Table(child, document)
+                table_text = "\n".join(
+                    " | ".join(cell.text.strip() for cell in row.cells)
+                    for row in table.rows
+                ).strip()
+                if table_text:
+                    page_text.append(table_text)
+                    if section_locator is not None:
+                        section_body.append(table_text)
+
+        finish_section()
+        full_text = "\n".join(page_text)
+        if not full_text.strip():
+            return [], []
+        return [
+            DocumentPageIngestion(
+                page_number=1,
+                original_text=full_text,
+                weak_ocr=False,
+            )
+        ], section_chunks
 
     def _extract_pdf_pages(self, path: Path, reader_type: type) -> list[DocumentPageIngestion]:
         reader = reader_type(str(path))

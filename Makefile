@@ -57,7 +57,8 @@ retrieval-corpus-eval:
 	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 \
 		HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=false \
 		IMPORTED_DATA_EXTERNAL_PROCESSING_APPROVED=false ANSWER_MODE=extractive \
-		$(BACKEND_PYTHON) -m app.retrieval_corpus_v3_evaluate
+		$(BACKEND_PYTHON) -m app.retrieval_corpus_v3_evaluate \
+		--setup $(if $(RETRIEVAL_CORPUS_SETUP),$(RETRIEVAL_CORPUS_SETUP),current)
 
 browser-test:
 	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
