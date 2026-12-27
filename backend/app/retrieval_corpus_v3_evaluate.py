@@ -258,7 +258,7 @@ def _load_tuning_questions() -> list[dict[str, Any]]:
 
 def _rank_documents(
     results: list[DocumentSearchResult],
-    document_info: dict[int, tuple[str | None, str | None]],
+    document_info: dict[int, tuple[str | None, str | None, str | None]],
 ) -> list[str]:
     ranking: list[str] = []
     seen: set[str] = set()
@@ -266,7 +266,7 @@ def _rank_documents(
         info = document_info.get(result.document_id)
         if info is None:
             continue
-        record_id, _family = info
+        record_id, _family, _language = info
         if record_id is not None and record_id not in seen:
             ranking.append(record_id)
             seen.add(record_id)
@@ -275,8 +275,9 @@ def _rank_documents(
 
 def _rank_sections(
     results: list[DocumentSearchResult],
-    document_info: dict[int, tuple[str | None, str | None]],
+    document_info: dict[int, tuple[str | None, str | None, str | None]],
     chunk_locators: dict[int, str | None],
+    target_languages: set[str],
 ) -> list[str]:
     ranking: list[str] = []
     seen: set[str] = set()
@@ -284,8 +285,8 @@ def _rank_sections(
         info = document_info.get(result.document_id)
         if info is None:
             continue
-        _record_id, family = info
-        if not family:
+        _record_id, family, language = info
+        if not family or language not in target_languages:
             continue
         locator = chunk_locators.get(result.chunk_id)
         section_numbers = (
@@ -346,12 +347,13 @@ def _evaluate_questions(
             elapsed_ms = (time.perf_counter() - started) * 1000
             document_ids = {result.document_id for result in results}
             document_info = {
-                document_id: (record_id, family)
-                for document_id, record_id, family in session.execute(
+                document_id: (record_id, family, language)
+                for document_id, record_id, family, language in session.execute(
                     select(
                         Document.id,
                         Document.source_record_id,
                         Document.family,
+                        Document.language,
                     ).where(Document.id.in_(document_ids))
                 ).all()
             }
@@ -374,6 +376,7 @@ def _evaluate_questions(
                 results,
                 document_info,
                 chunk_locators,
+                set(question["target_languages"]),
             )
             for level, ranking, expected in (
                 (

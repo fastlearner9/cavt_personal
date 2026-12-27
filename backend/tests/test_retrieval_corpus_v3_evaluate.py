@@ -72,6 +72,24 @@ def test_section_rank_extracts_generated_section_numbers_from_results() -> None:
 
     assert _rank_sections(
         results,
-        {7: ("SYNTHETIC-1", "family-key")},
+        {7: ("SYNTHETIC-1", "family-key", "en")},
         {1: "1.1", 2: "2.3"},
+        {"en"},
     ) == ["family-key/1.1", "family-key/2.3"]
+
+
+def test_section_rank_does_not_count_opposite_language_counterpart() -> None:
+    result = DocumentSearchResult(
+        chunk_id=1,
+        document_id=7,
+        page_number=1,
+        text="1.1 Purpose",
+        relevance_score=1.0,
+    )
+
+    assert _rank_sections(
+        [result],
+        {7: ("SYNTHETIC-1", "family-key", "ar")},
+        {1: "1.1"},
+        {"en"},
+    ) == []

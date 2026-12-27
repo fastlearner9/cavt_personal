@@ -9,6 +9,7 @@
 - Current committed baseline checkpoint before E0: `8a79292` (`Record imported corpus retrieval baseline`)
 - Current commit at the start of E0 implementation: `0fbfb48` (`Checkpoint E0 before implementation`)
 - Current committed E0 implementation checkpoint: `517e453` (`Add heading-aware DOCX retrieval sections`)
+- Current commit at the start of section-metric correction: `a050b81` (`Checkpoint initial E0 retrieval result`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
@@ -39,8 +40,9 @@
 - Baseline failure stages: document level had 22 misses (18 not retrieved in top 20, 4 ranked below top 5); section level had 26 misses (8 not retrieved in top 20, 18 ranked below top 5). Answer-check rejection is not part of this retrieval-only measurement.
 - E0 implementation is in place: DOCX ingestion preserves numbered section boundaries, chapter/section context, tables, and stable locators. The existing baseline database stays unchanged; E0 uses separate `cavt_retrieval_v3_e0`. Focused tests passed (44 passed); compileall and `git diff --check` passed.
 - Initial E0 tuning run imported 24 files with no failures or permission omissions and had 0/1,200 leaks. Document R@5 was .5167 versus baseline .6333 and document MRR .3011 versus .4005; ar→ar and ar→en each dropped by .20. This fails the no-regression rule. The initial section score (.8000 R@5) is provisional: the evaluator allowed the opposite-language counterpart to satisfy a section target, so fix the metric to require the target language and rerun both setups before deciding. Confirmation remains unopened.
+- Corrected section scoring to use the question's existing `target_languages` field, so a counterpart in the wrong language cannot satisfy section recall. Focused evaluator/corpus tests passed (5 passed); compileall and `git diff --check` passed. No question set, document, or confirmation content was changed.
 - Keep old and new confirmation cases untouched except for a kept-change confirmation run explicitly required by acceptance. Never read official or holdout content.
-- Next action: make section-level scoring target-language-aware, then rerun the current and E0 setups on the 60 tuning cases before deciding whether E0 is rejected.
+- Next action: rerun the current and E0 setups on the 60 tuning cases with target-language-aware section scoring; then decide E0 acceptance.
 
 ## Experiment status
 
@@ -55,7 +57,7 @@
 | E5 small reranker | approved; planned after E0/E1/E3 | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
 | Revised synthetic corpus generator | kept | Generated 24 synthetic DOCX files and separate 60 unique tuning / 20 confirmation question sets (15 per direction). Documents have numbered chapters, repeated section headings, 16 tables each, and linked approved/draft versions. The corpus directory is git-ignored. Manifest family/language fields are optional and backward-compatible. Focused tests: 11 passed. |
 | New-corpus baseline | measured | `make retrieval-corpus-eval` imported all 24 synthetic DOCX files into guarded database `cavt_retrieval_v3` and measured only the 60 tuning cases. Document R@5 .6333, section R@5 .5667, 0/1,200 leaks. |
-| E0 heading/context/link experiment | running; measurement correction | Initial document R@5 .5167 versus .6333 baseline; ar→ar and ar→en each dropped .20, so E0 currently fails acceptance. Section R@5 .8000 is provisional because the evaluator did not restrict section matches to the expected target language. Fix and rerun baseline plus E0 using tuning only; do not use confirmation. |
+| E0 heading/context/link experiment | running; measurement correction | Initial document R@5 .5167 versus .6333 baseline; ar→ar and ar→en each dropped .20, so E0 currently fails acceptance. Section R@5 .8000 is provisional because the evaluator did not restrict section matches to the expected target language. The metric now enforces `target_languages`; rerun baseline plus E0 using tuning only; do not use confirmation. |
 | E1 context-header rerun | todo | Rerun on the new importer-backed synthetic corpus, one experiment at a time. |
 | E3 chunking rerun | todo | Rerun on long synthetic docs so heading/sentence chunking is exercised. |
 | E5 reranker | approved, not downloaded | User approved download after the E0/E1/E3 sequence. Keep pinned SHA `83724b76111049e596ff311a6970abc4d5319d72`; license/size already verified. |
@@ -123,7 +125,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 
 ## Next action
 
-Fix section-level matching to require the question's expected target language, then rerun the current and E0 databases with the 60 tuning cases. Keep the baseline database unchanged. E0's document-level result currently fails acceptance; confirmation remains untouched. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all official data untouched.
+Rerun the current and E0 databases with `make retrieval-corpus-eval` and `make retrieval-corpus-eval RETRIEVAL_CORPUS_SETUP=e0`; section-level matching now requires the question's target language. Keep the baseline database unchanged. E0's document-level result currently fails acceptance; confirmation remains untouched. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all official data untouched.
 
 ## Resume commands
 
