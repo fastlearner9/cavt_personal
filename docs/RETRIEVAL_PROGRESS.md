@@ -3,11 +3,11 @@
 ## Handoff
 
 - Branch: `feature/retrieval-v2`
-- Current commit before revised corpus work: `e996186` (`Finalize retrieval experiment handoff`)
+- Current commit before corpus generation: `44fff04` (`Checkpoint revised synthetic retrieval plan`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before revised plan: `e996186`
+- Latest progress checkpoint before corpus design: `44fff04`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
@@ -25,6 +25,8 @@
 - E5 research complete: `mzahran1/arabic-english-reranker-mminilm`, revision `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0; safetensors 470,588,492 bytes plus tokenizer 17,082,987 bytes. Host check: 321 GiB free disk and 3.4 GiB available RAM. No model files downloaded.
 - Its published reranking scores use Wikipedia-style QA and do not establish enterprise-document gains. The user has now explicitly approved downloading the pinned revision after synthetic-corpus experiments; nothing has been downloaded yet.
 - Revised sequence: generate and import synthetic long bilingual DOCX policies; establish document/section baseline on 60 tuning questions; run E0 then E1 and E3; download/test approved E5; then isolate holdouts from `make test`/`make eval`.
+- Corpus design: six fully synthetic policy families, each with linked Arabic/English editions and approved v1/draft v2 files (24 DOCX total); numbered chapters/sections, repeated subsection headings, and tables. Shared generated family/section keys link language counterparts. Generate 15 tuning and 5 confirmation cases in each of ar→ar, en→en, ar→en, en→ar.
+- Evaluation will use a new temporary imported PostgreSQL database and the real folder importer, never the active imported DB. The generated corpus path is git-ignored; only generator and tuning questions are tracked, and confirmation content is not opened.
 - Keep old and new confirmation cases untouched except for a kept-change confirmation run explicitly required by acceptance. Never read official or holdout content.
 - Next action: build the reproducible synthetic DOCX corpus/question generator and an isolated importer-backed evaluation path.
 
@@ -39,7 +41,7 @@
 | E3 heading/sentence chunking | rejected and removed | Evaluator seed bypasses the ingestion adapter, all 125 synthetic records are at most 78 words, and the 12 imported test files were skipped by hash. E3 could not affect the required tuning split; source/test code is back at baseline. |
 | E4 candidate counts and fusion | rejected and removed | Vector weight 2.0 slightly lowered overall MRR; keyword weight 3.0 and candidate limit 200 both matched baseline without weakest-direction gain. Candidate/fusion source is back at baseline. |
 | E5 small reranker | approved; planned after E0/E1/E3 | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
-| Revised synthetic corpus | running | Create at least six Arabic/English paired long DOCX policy families with numbered headings, repeated subsections, tables, draft/approved versions, and 60 tuning / 20 confirmation cases with expected document and section IDs. All data generated locally; no official content. |
+| Revised synthetic corpus | running | Create six long Arabic/English policy families with approved/draft versions (24 DOCX), numbered chapters/sections, repeated headings, and tables; generate 15 tuning / 5 confirmation cases in each direction. Import only into an isolated temporary database. |
 | New-corpus baseline | todo | Ingest through the actual folder importer and record document- and section-level recall@1/@5, MRR, leaks and latency before E0. |
 | E0 heading/context/link experiment | todo | Heading-based chunks with chapter/section context and links between paired Arabic/English sections. |
 | E1 context-header rerun | todo | Rerun on the new importer-backed synthetic corpus, one experiment at a time. |
@@ -103,7 +105,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 
 ## Next action
 
-Implement the synthetic importer-backed bilingual corpus and 60/20 question sets. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all confirmation and official data untouched.
+Implement the synthetic importer-backed corpus and 60/20 question sets using shared family/section keys, then measure the baseline. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all confirmation and official data untouched.
 
 ## Resume commands
 
