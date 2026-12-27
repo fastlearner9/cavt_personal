@@ -6,14 +6,14 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before E3: `f7cb674`
+- Latest progress checkpoint before E3 inspection: `cde445e`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
 - E1 tuning run completed and its code was removed because it failed acceptance. The 20 confirmation cases remain unused.
 - After removal, focused ingestion/persistence tests passed (19 passed); no E1 code remains in the worktree.
-- E2’s final adjustment (threshold 0.1) worsened overall recall@5 and en→ar recall@5 substantially. E2 source, tests, and migration were removed; a diff check confirms those paths match baseline. Post-removal focused tests remain to be run.
-- Next action: run safe focused tests against the restored baseline, then inspect the existing chunker for E3. Do not read the confirmation split.
+- E2’s final adjustment (threshold 0.1) worsened overall recall@5 and en→ar recall@5 substantially. E2 source, tests, and migration were removed; post-removal retrieval/ingestion focused tests passed (28 passed).
+- Next action: inspect existing chunking and plan one general E3 change. Do not read the confirmation split.
 
 ## Experiment status
 
@@ -23,7 +23,7 @@
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
 | E1 context header | removed | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It failed the acceptance threshold and was reverted. No confirmation run. |
 | E2 Arabic lexical search | rejected and removed | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Source, tests, and migration are back at baseline; no confirmation cases were read. |
-| E3 heading/sentence chunking | todo | |
+| E3 heading/sentence chunking | running | Inspect existing chunk splitting and implement only a general heading/sentence-boundary improvement with small overlap. Preserve heading-to-text association; measure tuning before any confirmation evaluation. |
 | E4 candidate counts and fusion | todo | |
 | E5 small reranker | todo | Verify license, size, revision, free space, and obtain approval before download. |
 | E6 larger reranker | blocked | Prior host check: about 3.3 GiB available RAM and 3,667 MiB free VRAM; do not download without renewed resource/license/size checks and approval. |
@@ -66,8 +66,12 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - E2 adjustment 1 (trigram weight 3.0): no recall change; overall MRR .6103 versus baseline .6019, still below the required +.05. The same nine retrieval failures remained.
 - E2 adjustment 2 (transaction-local threshold 0.3, weight reset to 1.0): ar→ar MRR improved to .6620, while en→ar remained unchanged at R@5 .5556 / MRR .5614. Overall R@5 remained .7500, no leaks, and p95 was 45.01 ms. This does not satisfy the weakest-direction acceptance criterion.
 - E2 adjustment 3 (threshold 0.1): overall R@5 fell to .6944 and en→ar R@5/MRR fell to .3333/.3392. Reject and remove the experiment. No confirmation evaluation was run.
-- E2 was removed after three adjustments failed the acceptance criteria. Targeted restoration diff is empty for the four source/test files and the migration; run targeted baseline tests before beginning E3.
+- E2 was removed after three adjustments failed the acceptance criteria. Targeted restoration diff is empty for the four source/test files and the migration; post-removal focused tests passed (28 passed). E3 is next.
 - E2 focused tests passed (30 passed). Full tests/eval were not run because they read holdout-containing manifests.
+
+## Next action
+
+Inspect the existing chunker and ingestion tests, then implement a generic heading/sentence-boundary chunking experiment. Keep the 20 confirmation cases untouched.
 
 ## Resume commands
 
