@@ -6,7 +6,7 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before E5 model review: `a5025d8`
+- Latest progress checkpoint before E5 approval request: `408631a`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
@@ -22,7 +22,9 @@
 - Adjustment 3 will reset keyword weight to 2.0 and increase both generic candidate limits from 100 to 200.
 - E4 adjustment 3 (200 candidates per retriever) passed focused search tests (13 passed) but matched baseline retrieval metrics exactly. en→ar remained unchanged and no attempt achieved the required gain.
 - E4 is rejected after three adjustments; candidate/fusion source is back at baseline. Focused search tests passed (13 passed).
-- Next action: verify E5 model card, pinned revision, license, artifact size, disk and available memory. Ask for explicit approval before any download. Do not read confirmation cases.
+- E5 research complete: `mzahran1/arabic-english-reranker-mminilm`, revision `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0; safetensors 470,588,492 bytes plus tokenizer 17,082,987 bytes. Host check: 321 GiB free disk and 3.4 GiB available RAM. No model files downloaded.
+- Its published reranking scores use Wikipedia-style QA and do not establish enterprise-document gains. Ask for explicit permission before downloading the pinned revision.
+- Next action: wait for approval before any download. Keep confirmation cases untouched.
 
 ## Experiment status
 
@@ -34,7 +36,7 @@
 | E2 Arabic lexical search | rejected; runtime removed, applied migration retained | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Runtime/test code is removed. The applied migration remains in history so Alembic can resolve the imported DB head. |
 | E3 heading/sentence chunking | rejected and removed | Evaluator seed bypasses the ingestion adapter, all 125 synthetic records are at most 78 words, and the 12 imported test files were skipped by hash. E3 could not affect the required tuning split; source/test code is back at baseline. |
 | E4 candidate counts and fusion | rejected and removed | Vector weight 2.0 slightly lowered overall MRR; keyword weight 3.0 and candidate limit 200 both matched baseline without weakest-direction gain. Candidate/fusion source is back at baseline. |
-| E5 small reranker | blocked pending research/approval | Verify model card, immutable revision, license, artifact size, free disk and memory; no downloads before explicit approval. |
+| E5 small reranker | blocked; awaiting explicit download approval | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
 | E6 larger reranker | blocked | Prior host check: about 3.3 GiB available RAM and 3,667 MiB free VRAM; do not download without renewed resource/license/size checks and approval. |
 | E7 fine-tuned embedder | blocked | Verify license, size, revision, free space, and obtain approval before download. |
 | E8 base embedder | blocked | Only consider if E7 is rejected; verify first. |
@@ -87,10 +89,11 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - E4 adjustment 2 (keyword weight 3.0, vector 1.25): focused search tests passed (13 passed), but all retrieval metrics matched baseline and en→ar did not improve.
 - E4 adjustment 3 (candidate limits 200 each, weights restored): focused search tests passed (13 passed); all retrieval metrics matched baseline. Reject and restore defaults after three attempts.
 - E4 source settings were restored; focused search tests passed (13 passed).
+- E5 model card/API verified the immutable SHA, Apache-2.0 license, 470.6 MB weights and 17.1 MB tokenizer. Host resource check: 321 GiB disk free, 3.4 GiB RAM available. No download; awaiting approval.
 
 ## Next action
 
-Verify E5 model metadata/resources and ask for approval before any download. Keep confirmation cases untouched.
+Wait for explicit approval to download the pinned E5 model revision. Keep confirmation cases untouched.
 
 ## Resume commands
 
