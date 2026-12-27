@@ -3,11 +3,11 @@
 ## Handoff
 
 - Branch: `feature/retrieval-v2`
-- Latest code/schema commit before this handoff: `5e57c0c` (`Retain applied pg_trgm migration history`)
+- Current commit before revised corpus work: `e996186` (`Finalize retrieval experiment handoff`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before final handoff: `ab5e726`
+- Latest progress checkpoint before revised plan: `e996186`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
@@ -23,8 +23,10 @@
 - E4 adjustment 3 (200 candidates per retriever) passed focused search tests (13 passed) but matched baseline retrieval metrics exactly. en→ar remained unchanged and no attempt achieved the required gain.
 - E4 is rejected after three adjustments; candidate/fusion source is back at baseline. Focused search tests passed (13 passed).
 - E5 research complete: `mzahran1/arabic-english-reranker-mminilm`, revision `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0; safetensors 470,588,492 bytes plus tokenizer 17,082,987 bytes. Host check: 321 GiB free disk and 3.4 GiB available RAM. No model files downloaded.
-- Its published reranking scores use Wikipedia-style QA and do not establish enterprise-document gains. The explicit-approval prompt received no user approval; nothing was downloaded.
-- Next action: wait for explicit approval before any download. Keep confirmation cases untouched.
+- Its published reranking scores use Wikipedia-style QA and do not establish enterprise-document gains. The user has now explicitly approved downloading the pinned revision after synthetic-corpus experiments; nothing has been downloaded yet.
+- Revised sequence: generate and import synthetic long bilingual DOCX policies; establish document/section baseline on 60 tuning questions; run E0 then E1 and E3; download/test approved E5; then isolate holdouts from `make test`/`make eval`.
+- Keep old and new confirmation cases untouched except for a kept-change confirmation run explicitly required by acceptance. Never read official or holdout content.
+- Next action: build the reproducible synthetic DOCX corpus/question generator and an isolated importer-backed evaluation path.
 
 ## Experiment status
 
@@ -36,7 +38,14 @@
 | E2 Arabic lexical search | rejected; runtime removed, applied migration retained | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Runtime/test code is removed. The applied migration remains in history so Alembic can resolve the imported DB head. |
 | E3 heading/sentence chunking | rejected and removed | Evaluator seed bypasses the ingestion adapter, all 125 synthetic records are at most 78 words, and the 12 imported test files were skipped by hash. E3 could not affect the required tuning split; source/test code is back at baseline. |
 | E4 candidate counts and fusion | rejected and removed | Vector weight 2.0 slightly lowered overall MRR; keyword weight 3.0 and candidate limit 200 both matched baseline without weakest-direction gain. Candidate/fusion source is back at baseline. |
-| E5 small reranker | blocked; no approval received | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
+| E5 small reranker | approved; planned after E0/E1/E3 | Model `mzahran1/arabic-english-reranker-mminilm`, SHA `83724b76111049e596ff311a6970abc4d5319d72`, Apache-2.0. Weights 470,588,492 bytes; tokenizer 17,082,987 bytes. Host has 321 GiB free disk and 3.4 GiB available RAM. Nothing downloaded. Published benchmark is Wikipedia-style, not enterprise data. |
+| Revised synthetic corpus | running | Create at least six Arabic/English paired long DOCX policy families with numbered headings, repeated subsections, tables, draft/approved versions, and 60 tuning / 20 confirmation cases with expected document and section IDs. All data generated locally; no official content. |
+| New-corpus baseline | todo | Ingest through the actual folder importer and record document- and section-level recall@1/@5, MRR, leaks and latency before E0. |
+| E0 heading/context/link experiment | todo | Heading-based chunks with chapter/section context and links between paired Arabic/English sections. |
+| E1 context-header rerun | todo | Rerun on the new importer-backed synthetic corpus, one experiment at a time. |
+| E3 chunking rerun | todo | Rerun on long synthetic docs so heading/sentence chunking is exercised. |
+| E5 reranker | approved, not downloaded | User approved download after the E0/E1/E3 sequence. Keep pinned SHA `83724b76111049e596ff311a6970abc4d5319d72`; license/size already verified. |
+| Holdout-safe test targets | todo | Ensure `make test` and `make eval` use tuning-only manifests and cannot load confirmation/holdout manifests, then run them. |
 | E6 larger reranker | blocked | Prior host check: about 3.3 GiB available RAM and 3,667 MiB free VRAM; do not download without renewed resource/license/size checks and approval. |
 | E7 fine-tuned embedder | blocked | Verify license, size, revision, free space, and obtain approval before download. |
 | E8 base embedder | blocked | Only consider if E7 is rejected; verify first. |
@@ -72,7 +81,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - Translation improved the earlier ten-case cross-language measurement, but that sample did not meet the 95% target and was not a held-aside confirmation set.
 - A repeat translation evaluation in the previous session stopped before evaluation because PostgreSQL port 5433 refused a connection. In this turn, a read-only `SELECT 1` connectivity check passed.
 - The existing full `make test` suite includes tests that read held-out examples from combined evaluation manifests. To honor the no-holdout rule, it was not run; focused tests that do not access those manifests passed.
-- No model weights were downloaded. Model work requires renewed license, artifact-size, and disk-space checks and user approval before any download.
+- No model weights have been downloaded. The pinned E5 model is approved for download at the planned step after E0/E1/E3.
 - Baseline retrieval failures on the 40 tuning cases: `R2-ar_to_ar-3-1`, `R2-ar_to_ar-3-2`, `R2-ar_to_en-4-1`, `R2-ar_to_en-4-2`, `R2-ar_to_en-5-2`, `R2-en_to_ar-2-1`, `R2-en_to_ar-3-1`, and `R2-en_to_ar-3-2` were not retrieved in top 20; `R2-en_to_ar-2-2` was ranked below top 5. This retrieval-only run does not classify wrong evidence selection or answer-check rejection.
 - E1 result: weakest direction en→ar remained at recall@5 .5556 (required +.05 or MRR +.05); ar→en MRR fell .0371, exceeding the allowed 0.02 drop. E1 has no acceptance; remove its code without using confirmation cases.
 - E1 failure stages: the same eight cases remained absent from top 20; `R2-en_to_ar-2-2` remained below top 5. No answer-quality stage was measured.
@@ -90,11 +99,11 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - E4 adjustment 3 (candidate limits 200 each, weights restored): focused search tests passed (13 passed); all retrieval metrics matched baseline. Reject and restore defaults after three attempts.
 - E4 source settings were restored; focused search tests passed (13 passed).
 - E5 model card/API verified the immutable SHA, Apache-2.0 license, 470.6 MB weights and 17.1 MB tokenizer. Host resource check: 321 GiB disk free, 3.4 GiB RAM available. No download; awaiting approval.
-- No explicit approval was received for the E5 download, so model work remains blocked and no network model files were fetched.
+- The user has approved E5 download for the revised work, after the corpus experiments. Keep the already-verified pin and do not download before its planned step.
 
 ## Next action
 
-Wait for explicit approval to download the pinned E5 model revision. No code change from E3/E4 is retained; the applied E2 migration stays for Alembic compatibility. Keep confirmation cases untouched.
+Implement the synthetic importer-backed bilingual corpus and 60/20 question sets. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all confirmation and official data untouched.
 
 ## Resume commands
 
@@ -107,5 +116,5 @@ Wait for explicit approval to download the pinned E5 model revision. No code cha
 
 ## Waiting on
 
-- Explicit approval before downloading any third-party model weights.
+- Download E5 only at the user-approved step after E0/E1/E3, using the verified immutable revision.
 - User-authored official-data questions and expected IDs, if official-data evaluation is later authorized. This agent must not read the official files.
