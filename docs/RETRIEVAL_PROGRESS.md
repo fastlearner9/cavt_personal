@@ -6,11 +6,13 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before the E1 measurement: `1c6d34f`
+- Latest progress checkpoint before E1 removal: `01e7b03`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
-- E1 tuning run completed; it did not satisfy acceptance. Remove its uncommitted indexing changes and leave the confirmation split unused.
+- E1 tuning run completed and its code was removed because it failed acceptance. The 20 confirmation cases remain unused.
+- After removal, focused ingestion/persistence tests passed (19 passed); no E1 code remains in the worktree.
+- Next action: begin E2 Arabic lexical search, using tuning cases only and keeping ACL restrictions inside each SQL search.
 
 ## Experiment status
 
@@ -18,8 +20,8 @@
 |---|---|---|
 | Phase 0 evaluator and synthetic dataset | kept | Added recall@1, recall@5, MRR, all four direction groups, leak checks, p95, peak RSS, 40 tuning cases, and 20 separate confirmation cases. Current baseline recorded below. Confirmation split remains unused. |
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
-| E1 context header | rejected; removing | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It fails the acceptance threshold. No confirmation run. Focused tests passed; the prohibited holdout-reading suite and mixed-manifest `make eval` were not run. |
-| E2 Arabic lexical search | todo | |
+| E1 context header | removed | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It failed the acceptance threshold and was reverted. No confirmation run. |
+| E2 Arabic lexical search | running | Existing normalization already handles Arabic diacritics, tatweel, common hamza forms, ta marbuta, alef maqsura, and Arabic/Persian digits. Inspect current SQL keyword matching, then test a general additional lexical signal without changing ACL placement. |
 | E3 heading/sentence chunking | todo | |
 | E4 candidate counts and fusion | todo | |
 | E5 small reranker | todo | Verify license, size, revision, free space, and obtain approval before download. |
@@ -53,6 +55,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - Baseline retrieval failures on the 40 tuning cases: `R2-ar_to_ar-3-1`, `R2-ar_to_ar-3-2`, `R2-ar_to_en-4-1`, `R2-ar_to_en-4-2`, `R2-ar_to_en-5-2`, `R2-en_to_ar-2-1`, `R2-en_to_ar-3-1`, and `R2-en_to_ar-3-2` were not retrieved in top 20; `R2-en_to_ar-2-2` was ranked below top 5. This retrieval-only run does not classify wrong evidence selection or answer-check rejection.
 - E1 result: weakest direction en→ar remained at recall@5 .5556 (required +.05 or MRR +.05); ar→en MRR fell .0371, exceeding the allowed 0.02 drop. E1 has no acceptance; remove its code without using confirmation cases.
 - E1 failure stages: the same eight cases remained absent from top 20; `R2-en_to_ar-2-2` remained below top 5. No answer-quality stage was measured.
+- E1 source and test changes have been reverted. The post-revert targeted ingestion/persistence tests passed (19 passed).
 
 ## Resume commands
 
