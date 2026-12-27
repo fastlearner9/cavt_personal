@@ -16,6 +16,8 @@ from app.ai.answer import (
     AnswerGenerationAdapter,
     AnswerGenerationResult,
 )
+from app.ai.answer_fallback import FallbackAnswerGenerationAdapter
+from app.ai.answer_mock import MockAnswerGenerationAdapter
 from app.auth import document_access_condition
 from app.models import Chunk, Document, DocumentPage
 from app.schemas import (
@@ -385,12 +387,50 @@ class AnswerOrchestrationService:
             request.locale,
             generation_evidence,
         )
-        result = self._validate_output(raw_result)
-        result = self._validate_grounded_output(
-            result,
-            evidence_by_chunk_id,
-            request.locale,
-        )
+        try:
+            result = self._validate_output(raw_result)
+            result = self._validate_grounded_output(
+                result,
+                evidence_by_chunk_id,
+                request.locale,
+            )
+        except InvalidAnswerGenerationOutput as exc:
+            raw_adapter = (
+                raw_result.answer_adapter
+                if isinstance(raw_result, AnswerGenerationResult)
+                else raw_result.get("answer_adapter")
+                if isinstance(raw_result, dict)
+                else None
+            )
+            if not (
+                raw_adapter == "gemini"
+                and isinstance(
+                    self._answer_adapter,
+                    FallbackAnswerGenerationAdapter,
+                )
+            ):
+                raise
+            raw_result = MockAnswerGenerationAdapter().compose(
+                request.task,
+                effective_question,
+                request.locale,
+                generation_evidence,
+            )
+            result = self._validate_output(raw_result)
+            result = self._validate_grounded_output(
+                result,
+                evidence_by_chunk_id,
+                request.locale,
+            ).model_copy(
+                update={
+                    "answer_adapter": "extractive",
+                    "answer_model": None,
+                    "fallback_reason": (
+                        "Gemini response rejected by answer validation; "
+                        f"extractive fallback used ({type(exc).__name__})."
+                    ),
+                }
+            )
         if filing_question:
             result = self._include_complete_filing_guide(
                 result,

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.ai.answer import AnswerClaim, AnswerEvidence, AnswerGenerationResult
+from app.ai.answer_fallback import FallbackAnswerGenerationAdapter
 from app.api.dependencies import (
     get_answer_generation_adapter,
     get_document_search_service_factory,
@@ -1690,6 +1691,51 @@ def test_arabic_extractive_fallback_labels_english_quote_as_source_text(
     assert body["answer"].startswith("تعذّرت الإجابة بالعربية؛ مقتطف المصدر: ")
     assert body["answer_adapter"] == "extractive"
     assert body["citations"][0]["quote"] == source_quote
+
+
+def test_rejected_gemini_output_falls_back_to_extractive_answer(
+    ask_api: tuple[
+        TestClient,
+        sessionmaker[Session],
+        StubDocumentSearchService,
+        RecordingAnswerAdapter,
+    ],
+) -> None:
+    client, factory, search_service, answer_adapter = ask_api
+    user_id = _create_user(factory, "ask-rejected-gemini-fallback")
+    result = _create_document(
+        factory,
+        owner_id=user_id,
+        source_record_id="P-GEMINI-REJECTED",
+        title="Synthetic procedure",
+        quote="The synthetic procedure is approved after the committee signs.",
+        grant_user_id=user_id,
+    )
+    search_service.results = [result]
+    answer_adapter.result = {
+        "answer": "",
+        "state": "insufficient",
+        "claims": [{"text": "This must be rejected.", "chunk_ids": [result.chunk_id]}],
+        "warnings": [],
+        "answer_adapter": "gemini",
+        "answer_model": "gemini-test",
+    }
+    client.app.dependency_overrides[get_answer_generation_adapter] = lambda: (
+        FallbackAnswerGenerationAdapter(answer_adapter)
+    )
+
+    response = client.post(
+        "/api/ask",
+        headers=_headers(user_id),
+        json=_payload(question="When is the synthetic procedure approved?"),
+    )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["state"] == "answered"
+    assert body["answer_adapter"] == "extractive"
+    assert "validation" in body["fallback_reason"].casefold()
+    assert body["citations"][0]["document_id"] == "P-GEMINI-REJECTED"
 
 
 def test_claim_check_accepts_arabic_claim_over_english_evidence() -> None:
