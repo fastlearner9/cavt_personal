@@ -4,11 +4,12 @@
 
 - Branch: `feature/retrieval-v2`
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
-- Current commit: `64bc293` (`Build balanced retrieval evaluation split`)
+- Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
+- Blocker handoff commit before this update: `23a909b`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 evaluator and case files are committed. Focused safe tests passed (18 passed); no DB-backed evaluation has run.
-- Next action: wait for the user to start PostgreSQL with the command below, then run `make retrieval-eval` on tuning only. Do not read or evaluate the confirmation split during tuning.
+- Next action: the user was unavailable to run or confirm the PostgreSQL command. Wait for the user to start PostgreSQL, then run `make retrieval-eval` on tuning only. Do not read or evaluate the confirmation split during tuning.
 
 ## Experiment status
 
@@ -55,6 +56,6 @@ These are historical measurements from the previous work session. No fresh Phase
 
 ## Waiting on
 
-- User action: run `sudo env HOME=/home/yocto docker compose up -d postgres` and confirm when PostgreSQL is ready. Do not start DB-backed evaluation before confirmation.
+- User action: run `sudo env HOME=/home/yocto docker compose up -d postgres` and confirm when PostgreSQL is ready. The user was unavailable at the confirmation prompt. Do not start DB-backed evaluation before confirmation.
 - Explicit approval before downloading any third-party model weights.
 - User-authored official-data questions and expected IDs, if official-data evaluation is later authorized. This agent must not read the official files.
