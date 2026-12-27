@@ -4,10 +4,11 @@
 
 - Branch: `feature/retrieval-v2`
 - Current commit at the start of the corpus-generator step: `1547fb1` (`Checkpoint bilingual synthetic corpus design`)
+- Latest committed checkpoint: `7d8fd3b` (`Generate bilingual synthetic retrieval corpus`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before corpus design: `44fff04`
+- Latest progress checkpoint before corpus design: `44fff04`; generator checkpoint: `7d8fd3b`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
@@ -30,7 +31,7 @@
 - Corpus generator completed: 24 DOCX files and 60 unique tuning / 20 confirmation questions generated, with 15 cases per direction and explicit language/version targets. The corpus folder is git-ignored. Focused generator/importer/sample-file tests passed (11 passed); compileall and `git diff --check` passed. Confirmation content was not opened.
 - The importer now accepts optional `family` and `language` manifest columns, propagates them into ingestion metadata, and still accepts the existing full and legacy manifest formats. Corpus manifest parsing was verified by the focused test.
 - Keep old and new confirmation cases untouched except for a kept-change confirmation run explicitly required by acceptance. Never read official or holdout content.
-- Next action: build the reproducible synthetic DOCX corpus/question generator and an isolated importer-backed evaluation path.
+- Next action: inspect the isolated PostgreSQL/importer options, then ingest this corpus and record the tuning-only document/section baseline.
 
 ## Experiment status
 
@@ -107,7 +108,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 
 ## Next action
 
-Ingest the generated corpus through the real importer into an isolated temporary PostgreSQL database, then record document- and section-level tuning baseline. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all confirmation and official data untouched.
+Inspect safe isolated-database options, ingest the generated corpus through the real importer without altering the active imported dataset, then record document- and section-level tuning baseline. No E3/E4 code is retained; the applied E2 migration stays for Alembic compatibility. Keep all confirmation and official data untouched.
 
 ## Resume commands
 
