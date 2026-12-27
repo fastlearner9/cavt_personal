@@ -6,18 +6,19 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before rerunning E3 evaluation: `309a8ba`
+- Latest progress checkpoint before diagnosing E3 measurement: `b6dd5a6`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
 - E1 tuning run completed and its code was removed because it failed acceptance. The 20 confirmation cases remain unused.
 - After removal, focused ingestion/persistence tests passed (19 passed); no E1 code remains in the worktree.
-- E2’s final adjustment (threshold 0.1) worsened overall recall@5 and en→ar recall@5 substantially. E2 source, tests, and migration were removed; post-removal retrieval/ingestion focused tests passed (28 passed).
+- E2’s final adjustment (threshold 0.1) worsened overall recall@5 and en→ar recall@5 substantially. E2 runtime source/tests were removed; its applied migration file remains so Alembic can resolve the imported DB head. Post-removal focused retrieval/ingestion tests passed (28 passed).
 - Existing chunking is page-level fixed 300-word windows with no overlap and no sentence or heading awareness.
 - E3 will keep the 300-word ceiling, pack sentence units, bind short heading-like lines to the following text, and add a small 30-word overlap at chunk boundaries.
 - Implemented sentence-boundary chunk packing, short heading-to-text attachment, and 30-word overlap under the existing 300-word maximum. Focused offline ingestion tests passed (9 passed).
 - Restored migration revision `7ad3c4e91f26`; Alembic now reports it as the imported database head. Runtime trigram search code remains removed. The first evaluation attempt did not run questions.
-- Next action: rerun `make retrieval-eval` on tuning only with E3; keep confirmation cases untouched.
+- The E3 run completed on tuning, but all retrieval metrics exactly matched baseline. The importer skipped all 12 already-imported test files, so it did not exercise the changed chunker.
+- Next action: inspect evaluator seeding and identify a safe isolated path that actually re-ingests synthetic documents with E3. Keep confirmation cases untouched.
 
 ## Experiment status
 
@@ -27,7 +28,7 @@
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
 | E1 context header | removed | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It failed the acceptance threshold and was reverted. No confirmation run. |
 | E2 Arabic lexical search | rejected; runtime removed, applied migration retained | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Runtime/test code is removed. The applied migration remains in history so Alembic can resolve the imported DB head. |
-| E3 heading/sentence chunking | running | Implemented sentence-boundary packing, attachment of short heading-like lines to following text, the same 300-word maximum, and 30-word overlap. Focused offline ingestion tests passed (9 passed); tuning evaluation pending. |
+| E3 heading/sentence chunking | running; evaluation path under diagnosis | Implemented sentence-boundary packing, attachment of short heading-like lines to following text, the same 300-word maximum, and 30-word overlap. Focused offline ingestion tests passed (9 passed). First retrieval run matched baseline exactly; the importer skipped all 12 files, so it did not exercise the changed chunker. |
 | E4 candidate counts and fusion | todo | |
 | E5 small reranker | todo | Verify license, size, revision, free space, and obtain approval before download. |
 | E6 larger reranker | blocked | Prior host check: about 3.3 GiB available RAM and 3,667 MiB free VRAM; do not download without renewed resource/license/size checks and approval. |
@@ -53,6 +54,7 @@
 | 2026-12-27 | E2 working tree after `178a6a0` | 40 tuning questions (36 answerable) | E2, trigram weight 3.0 | Overall R@1 .5000, R@5 .7500, MRR@20 .6103, leaks 0/800, p95 45.16 ms, peak RSS 1,018.68 MiB. No direction met minimum gain. |
 | 2026-12-27 | E2 working tree after `b6d24d5` | 40 tuning questions (36 answerable) | E2, weight 1.0, threshold 0.3 | Overall R@1 .5556, R@5 .7500, MRR@20 .6485, leaks 0/800, p95 45.01 ms, peak RSS 1,020.88 MiB. en→ar unchanged from baseline; no direction met the required weakest-direction gain. |
 | 2026-12-27 | E2 working tree after `a79ee22` | 40 tuning questions (36 answerable) | E2, weight 1.0, threshold 0.1 | Overall R@1 .5000, R@5 .6944, MRR@20 .5868, leaks 0/800, p95 45.44 ms, peak RSS 1,020.82 MiB. en→ar R@5 .3333 / MRR .3392, materially worse than baseline. |
+| 2026-12-27 | E3 working tree after `b6dd5a6` | 40 tuning questions (36 answerable) | E3 initial run | Overall and all four direction metrics exactly matched baseline: R@1 .5000, R@5 .7500, MRR .6019, leaks 0/800, p95 36.48 ms, peak RSS 1,019.38 MiB. Not a valid E3 comparison: evaluator seeding/import path may bypass the changed chunker. |
 
 MRR uses the returned top-20 ranking. The 20 confirmation cases have not been opened by the evaluator or measured.
 
@@ -70,13 +72,14 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 - E2 adjustment 1 (trigram weight 3.0): no recall change; overall MRR .6103 versus baseline .6019, still below the required +.05. The same nine retrieval failures remained.
 - E2 adjustment 2 (transaction-local threshold 0.3, weight reset to 1.0): ar→ar MRR improved to .6620, while en→ar remained unchanged at R@5 .5556 / MRR .5614. Overall R@5 remained .7500, no leaks, and p95 was 45.01 ms. This does not satisfy the weakest-direction acceptance criterion.
 - E2 adjustment 3 (threshold 0.1): overall R@5 fell to .6944 and en→ar R@5/MRR fell to .3333/.3392. Reject and remove the experiment. No confirmation evaluation was run.
-- E2 runtime source/test diffs are empty after three failed adjustments; post-removal focused tests passed (28 passed). The applied migration file was temporarily removed and must be restored for the imported DB's Alembic history.
+- E2 runtime source/test diffs are empty after three failed adjustments; post-removal focused tests passed (28 passed). The applied migration file was restored because it is required to resolve the imported DB's Alembic history.
 - E2 focused tests passed (30 passed). Full tests/eval were not run because they read holdout-containing manifests.
-- The first E3 tuning command stopped during `make import` before retrieval because Alembic could not find already-applied revision `7ad3c4e91f26`. No tuning or import content was processed. Restore the migration file; do not remove the applied database revision.
+- The first E3 tuning command stopped during `make import` before retrieval because Alembic could not find already-applied revision `7ad3c4e91f26`. No evaluation questions ran; restoring the migration resolved it.
+- The completed E3 evaluation matched baseline exactly; `make import` skipped 12 existing import-test files. It does not show whether E3 chunking helped.
 
 ## Next action
 
-Restore the E2 migration file required by the imported DB's Alembic history, then reRun `make retrieval-eval` on tuning only with E3. Keep the 20 confirmation cases untouched.
+Inspect evaluator seeding and the import-test fixture flow to verify whether E3 chunking is exercised. Keep the 20 confirmation cases untouched.
 
 ## Resume commands
 
