@@ -62,6 +62,8 @@ MANIFEST_FIELDS = (
     "reply_required",
     "allowed_users",
     "allowed_roles",
+    "family",
+    "language",
 )
 SUPPORTED_SUFFIXES = {".pdf", ".docx", ".txt"}
 MAX_FILE_BYTES = 25 * 1024 * 1024
@@ -86,6 +88,8 @@ class ManifestRow:
     reply_required: bool
     allowed_users: tuple[str, ...]
     allowed_roles: tuple[str, ...]
+    family: str | None
+    language: str | None
 
 
 @dataclass
@@ -229,12 +233,22 @@ def load_manifest(root: Path) -> tuple[list[ManifestRow], list[str], int]:
     with stream:
         reader = csv.DictReader(stream)
         headers = reader.fieldnames or []
-        legacy_fields = set(MANIFEST_FIELDS) - {"kind", "reply_required"}
+        legacy_fields = set(MANIFEST_FIELDS) - {
+            "kind",
+            "reply_required",
+            "family",
+            "language",
+        }
+        family_language_optional_fields = set(MANIFEST_FIELDS) - {
+            "family",
+            "language",
+        }
         if (
             len(headers) != len(set(headers))
             or frozenset(headers)
             not in {
                 frozenset(MANIFEST_FIELDS),
+                frozenset(family_language_optional_fields),
                 frozenset(legacy_fields),
             }
         ):
@@ -282,6 +296,8 @@ def load_manifest(root: Path) -> tuple[list[ManifestRow], list[str], int]:
                     due_date=_parse_date(values["due_date"], "due_date"),
                     reply_id=values["reply_id"] or None,
                     reply_required=reply_required_value == "true",
+                    family=values["family"] or None,
+                    language=values["language"] or None,
                     allowed_users=_parse_acl_list(
                         values["allowed_users"],
                         "allowed_users",
@@ -326,6 +342,8 @@ def _request_for(row: ManifestRow, content_hash: str) -> DocumentIngestionReques
         due_date=row.due_date,
         reply_id=row.reply_id,
         reply_required=row.reply_required,
+        family=row.family,
+        language=row.language,
         content_hash=content_hash,
     )
 

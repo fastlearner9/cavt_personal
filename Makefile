@@ -1,4 +1,4 @@
-.PHONY: synthetic import import-remove doctor sample-files eval eval-check eval-legacy eval-audit eval-phase3 retrieval-eval browser-test load-test bootstrap-test live-eval live-load live-browser test demo docker-up docker-down
+.PHONY: synthetic import import-remove doctor sample-files eval eval-check eval-legacy eval-audit eval-phase3 retrieval-eval retrieval-corpus browser-test load-test bootstrap-test live-eval live-load live-browser test demo docker-up docker-down
 
 BACKEND_PYTHON := .venv/bin/python
 
@@ -49,6 +49,9 @@ retrieval-eval:
 		$(BACKEND_PYTHON) -m app.retrieval_evaluate \
 		--setup $(if $(RETRIEVAL_SETUP),$(RETRIEVAL_SETUP),current) \
 		--split $(if $(RETRIEVAL_SPLIT),$(RETRIEVAL_SPLIT),tuning)
+
+retrieval-corpus:
+	cd backend && $(BACKEND_PYTHON) -m app.retrieval_corpus_v3
 
 browser-test:
 	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
