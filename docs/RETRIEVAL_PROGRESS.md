@@ -8,6 +8,7 @@
 - Current committed evaluator checkpoint before baseline run: `a7c9364` (`Checkpoint importer retrieval baseline run`)
 - Current committed baseline checkpoint before E0: `8a79292` (`Record imported corpus retrieval baseline`)
 - Current commit at the start of E0 implementation: `0fbfb48` (`Checkpoint E0 before implementation`)
+- Current committed E0 implementation checkpoint: `517e453` (`Add heading-aware DOCX retrieval sections`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
