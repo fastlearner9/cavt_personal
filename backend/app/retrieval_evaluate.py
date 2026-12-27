@@ -4,6 +4,8 @@ import json
 import math
 import os
 import re
+import resource
+import sys
 import time
 from pathlib import Path
 from statistics import median
@@ -29,8 +31,8 @@ from app.run_eval import (
 from app.services.document_search import DocumentSearchResult, DocumentSearchService
 
 
-JUDGING_PATH = BACKEND_DIR / "eval" / "questions_judging_v1.jsonl"
-CROSS_LANGUAGE_PATH = BACKEND_DIR / "eval" / "retrieval_cross_language.jsonl"
+TUNING_CASES_PATH = BACKEND_DIR / "eval" / "retrieval_v2_tuning.jsonl"
+CONFIRMATION_CASES_PATH = BACKEND_DIR / "eval" / "retrieval_v2_confirmation.jsonl"
 IMPORT_ROOT = BACKEND_DIR.parent / "incoming" / "incoming-test"
 ARABIC_PATTERN = re.compile(r"[\u0600-\u06ff]")
 ROLE_USERS = {
@@ -43,15 +45,18 @@ ROLE_USERS = {
 class RetrievalMetrics:
     def __init__(self) -> None:
         self.count = 0
-        self.recall: list[float] = []
+        self.recall_at_1: list[float] = []
+        self.recall_at_5: list[float] = []
         self.reciprocal_ranks: list[float] = []
         self.latencies_ms: list[float] = []
         self.leaked_hits = 0
         self.leak_checks = 0
+        self.failure_stages: dict[str, str] = {}
 
     def add(
         self,
         *,
+        question_id: str,
         ranking: list[str],
         expected: set[str],
         elapsed_ms: float,
@@ -63,12 +68,15 @@ class RetrievalMetrics:
         self.leaked_hits += leaked_hits
         self.leak_checks += leak_checks
         if expected:
-            hits = set(ranking[:5]) & expected
-            self.recall.append(len(hits) / len(expected))
+            top_1_hits = set(ranking[:1]) & expected
+            top_5_hits = set(ranking[:5]) & expected
+            top_20_hits = set(ranking[:20]) & expected
+            self.recall_at_1.append(len(top_1_hits) / len(expected))
+            self.recall_at_5.append(len(top_5_hits) / len(expected))
             first_rank = next(
                 (
                     rank
-                    for rank, record_id in enumerate(ranking[:5], start=1)
+                    for rank, record_id in enumerate(ranking, start=1)
                     if record_id in expected
                 ),
                 None,
@@ -76,18 +84,29 @@ class RetrievalMetrics:
             self.reciprocal_ranks.append(
                 1 / first_rank if first_rank is not None else 0.0
             )
+            if len(top_5_hits) < len(expected):
+                if not top_20_hits:
+                    self.failure_stages[question_id] = "not_retrieved"
+                elif not top_5_hits:
+                    self.failure_stages[question_id] = "ranked_too_low"
+                else:
+                    self.failure_stages[question_id] = "wrong_evidence_selected"
 
     def summary(self) -> dict[str, Any]:
         latencies = sorted(self.latencies_ms)
         p95_index = max(0, math.ceil(0.95 * len(latencies)) - 1)
         return {
             "queries": self.count,
-            "answerable_queries": len(self.recall),
-            "recall_at_5": (
-                round(sum(self.recall) / len(self.recall), 4)
-                if self.recall else None
+            "answerable_queries": len(self.recall_at_5),
+            "recall_at_1": (
+                round(sum(self.recall_at_1) / len(self.recall_at_1), 4)
+                if self.recall_at_1 else None
             ),
-            "mrr_at_5": (
+            "recall_at_5": (
+                round(sum(self.recall_at_5) / len(self.recall_at_5), 4)
+                if self.recall_at_5 else None
+            ),
+            "mrr": (
                 round(sum(self.reciprocal_ranks) / len(self.reciprocal_ranks), 4)
                 if self.reciprocal_ranks else None
             ),
@@ -97,6 +116,7 @@ class RetrievalMetrics:
                 "p50": round(median(latencies), 2) if latencies else None,
                 "p95": round(latencies[p95_index], 2) if latencies else None,
             },
+            "failure_stages": self.failure_stages,
         }
 
 
@@ -109,6 +129,8 @@ def _new_metric_groups() -> dict[str, RetrievalMetrics]:
         "all": RetrievalMetrics(),
         "ar": RetrievalMetrics(),
         "en": RetrievalMetrics(),
+        "ar_to_ar": RetrievalMetrics(),
+        "en_to_en": RetrievalMetrics(),
         "ar_to_en": RetrievalMetrics(),
         "en_to_ar": RetrievalMetrics(),
     }
@@ -154,7 +176,7 @@ def _record_search(
     results = search_service.search(
         question["query"],
         user_id=user.id,
-        limit=5,
+        limit=20,
     )
     elapsed_ms = (time.perf_counter() - started) * 1000
     leaked_hits = sum(result.document_id not in accessible_ids for result in results)
@@ -169,17 +191,29 @@ def _record_search(
             )
         ).all()
     }
-    direction = None
-    if query_language == "ar" and "en" in target_languages:
-        direction = "ar_to_en"
-    elif query_language == "en" and "ar" in target_languages:
-        direction = "en_to_ar"
+    direction = question.get("direction")
+    if direction not in {
+        "ar_to_ar",
+        "en_to_en",
+        "ar_to_en",
+        "en_to_ar",
+    }:
+        direction = None
+        if query_language == "ar" and "ar" in target_languages:
+            direction = "ar_to_ar"
+        elif query_language == "en" and "en" in target_languages:
+            direction = "en_to_en"
+        elif query_language == "ar" and "en" in target_languages:
+            direction = "ar_to_en"
+        elif query_language == "en" and "ar" in target_languages:
+            direction = "en_to_ar"
     for metrics in (
         groups["all"],
         groups[query_language],
         *([groups[direction]] if direction is not None else []),
     ):
         metrics.add(
+            question_id=question["id"],
             ranking=ranking,
             expected=expected,
             elapsed_ms=elapsed_ms,
@@ -188,7 +222,7 @@ def _record_search(
         )
 
 
-def _evaluate_synthetic(setup: str) -> dict[str, Any]:
+def _evaluate_synthetic(setup: str, split: str) -> dict[str, Any]:
     if os.environ.get("HF_HUB_OFFLINE") != "1":
         raise RuntimeError("Retrieval evaluation requires HF_HUB_OFFLINE=1.")
     if settings.database_url is None:
@@ -211,12 +245,10 @@ def _evaluate_synthetic(setup: str) -> dict[str, Any]:
         command.upgrade(Config(str(BACKEND_DIR / "alembic.ini")), "head")
         _validate_pgvector()
         seed()
-        tune_questions = [
-            question
-            for question in load_questions(JUDGING_PATH)
-            if question.get("held_out") is False
-        ]
-        cross_questions = load_questions(CROSS_LANGUAGE_PATH)
+        questions_path = (
+            TUNING_CASES_PATH if split == "tuning" else CONFIRMATION_CASES_PATH
+        )
+        questions = load_questions(questions_path)
 
         def evaluate_questions(
             questions: list[dict[str, Any]],
@@ -245,29 +277,12 @@ def _evaluate_synthetic(setup: str) -> dict[str, Any]:
                     )
             return groups
 
-        tune_groups = (
-            evaluate_questions(tune_questions)
-            if setup == "current"
-            else None
-        )
-        cross_groups = evaluate_questions(cross_questions)
+        groups = evaluate_questions(questions)
         return {
             "setup": setup,
-            "judging_split": "tune" if setup == "current" else "cross-language-only",
-            "tuning_questions": len(tune_questions) if setup == "current" else 0,
-            "new_cross_language_cases": len(cross_questions),
-            "tuning_metrics": (
-                {
-                    name: metric.summary()
-                    for name, metric in tune_groups.items()
-                }
-                if tune_groups is not None
-                else None
-            ),
-            "new_cross_language_metrics": {
-                name: metric.summary()
-                for name, metric in cross_groups.items()
-            },
+            "split": split,
+            "question_count": len(questions),
+            "metrics": {name: metric.summary() for name, metric in groups.items()},
         }
     finally:
         get_engine().dispose()
@@ -367,6 +382,9 @@ def _evaluate_import_folder() -> dict[str, Any]:
                             any(hit.document_id == document.id for hit in results)
                         )
                         metric.add(
+                            question_id=(
+                                f"import-restricted-{row['id']}-{username}"
+                            ),
                             ranking=_map_results(session, results),
                             expected=set(),
                             elapsed_ms=elapsed_ms,
@@ -386,6 +404,7 @@ def _evaluate_import_folder() -> dict[str, Any]:
                 elapsed_ms = (time.perf_counter() - started) * 1000
                 leaked = sum(hit.document_id not in accessible_ids for hit in results)
                 metric.add(
+                    question_id=f"import-{row['id']}",
                     ranking=_map_results(session, results),
                     expected={row["id"]},
                     elapsed_ms=elapsed_ms,
@@ -409,9 +428,11 @@ def _evaluate_import_folder() -> dict[str, Any]:
     }
 
 
-def run(setup: str) -> dict[str, Any]:
+def run(setup: str, split: str = "tuning") -> dict[str, Any]:
     if setup not in {"current", "translation"}:
         raise ValueError("RETRIEVAL_SETUP must be current or translation.")
+    if split not in {"tuning", "confirmation"}:
+        raise ValueError("RETRIEVAL_SPLIT must be tuning or confirmation.")
     if setup == "translation" and (
         not settings.gemini_enabled
         or not settings.gemini_api_key
@@ -420,13 +441,21 @@ def run(setup: str) -> dict[str, Any]:
         raise RuntimeError(
             "Translation evaluation requires Gemini enabled and configured."
         )
-    synthetic = _evaluate_synthetic(setup)
+    synthetic = _evaluate_synthetic(setup, split)
     imported = _evaluate_import_folder()
     return {
         "database": "isolated synthetic test DB plus separate imported DB",
         "synthetic": synthetic,
         "import_test_folder": imported,
+        "peak_memory_mib": round(_peak_memory_mib(), 2),
     }
+
+
+def _peak_memory_mib() -> float:
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    if sys.platform == "darwin":
+        return peak / (1024 * 1024)
+    return peak / 1024
 
 
 if __name__ == "__main__":
@@ -436,5 +465,10 @@ if __name__ == "__main__":
         choices=("current", "translation"),
         default="current",
     )
+    parser.add_argument(
+        "--split",
+        choices=("tuning", "confirmation"),
+        default="tuning",
+    )
     args = parser.parse_args()
-    print(json.dumps(run(args.setup), ensure_ascii=False))
+    print(json.dumps(run(args.setup, args.split), ensure_ascii=False))

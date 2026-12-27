@@ -46,7 +46,9 @@ retrieval-eval:
 	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
 		TRANSFORMERS_OFFLINE=1 GEMINI_ENABLED=$(if $(filter translation,$(RETRIEVAL_SETUP)),true,false) \
 		ANSWER_MODE=extractive CROSS_LANGUAGE_SEARCH_ENABLED=$(if $(filter translation,$(RETRIEVAL_SETUP)),true,false) \
-		$(BACKEND_PYTHON) -m app.retrieval_evaluate --setup $(if $(RETRIEVAL_SETUP),$(RETRIEVAL_SETUP),current)
+		$(BACKEND_PYTHON) -m app.retrieval_evaluate \
+		--setup $(if $(RETRIEVAL_SETUP),$(RETRIEVAL_SETUP),current) \
+		--split $(if $(RETRIEVAL_SPLIT),$(RETRIEVAL_SPLIT),tuning)
 
 browser-test:
 	cd backend && CAVT_DATASET=synthetic DEMO_MODE=false EMBEDDING_MODE=e5 HF_HUB_OFFLINE=1 \
