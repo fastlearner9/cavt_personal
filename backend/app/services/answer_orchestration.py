@@ -124,7 +124,9 @@ class AnswerOrchestrationService:
 
     def ask(self, request: AskRequest, *, user_id: int) -> AskResponse:
         started_at = perf_counter()
-        if request.task == "followups":
+        if request.task == "followups" or self._is_followups_question(
+            request.question
+        ):
             return self._ask_followups(request, user_id=user_id, started_at=started_at)
         if request.task == "filing":
             answer = (
@@ -138,9 +140,15 @@ class AnswerOrchestrationService:
                 started_at=started_at,
             )
 
+        filing_question = (
+            request.task == "search"
+            and self._is_filing_question(request.question)
+            and not self._is_conflict_question(request.question)
+        )
         active_context = get_answer_context(user_id)
         is_follow_up = bool(
             active_context
+            and not filing_question
             and FOLLOW_UP_PATTERN.search(request.question.strip())
         )
         effective_question = (
@@ -156,7 +164,7 @@ class AnswerOrchestrationService:
             limit=10,
             offset=0,
         )
-        if self._is_filing_question(effective_question):
+        if filing_question:
             guide_results = search_service.search(
                 "filing classification guide",
                 user_id=user_id,
@@ -170,6 +178,13 @@ class AnswerOrchestrationService:
                 if item.chunk_id not in seen_chunk_ids
             )
         hydrated = self._hydrate_evidence(user_id, search_results)
+        if filing_question:
+            existing_chunk_ids = {item.evidence.chunk_id for item in hydrated}
+            hydrated.extend(
+                item
+                for item in self._authorized_filing_guides(user_id)
+                if item.evidence.chunk_id not in existing_chunk_ids
+            )
         if request.document_id is not None:
             hydrated = [
                 item for item in hydrated
@@ -322,6 +337,44 @@ class AnswerOrchestrationService:
             for item in generation_evidence
         ):
             generation_evidence.append(current_version.evidence)
+        guide_candidates = [
+            item
+            for item in hydrated
+            if item.document.kind == "guide"
+            and (item.document.status or "").casefold() == "approved"
+        ]
+        question_tokens = self._claim_tokens(effective_question)
+        guide_document_ids = sorted(
+            {item.document.id for item in guide_candidates}
+        )
+        filing_guide_document_id = max(
+            guide_document_ids,
+            key=lambda document_id: len(
+                question_tokens
+                & self._claim_tokens(
+                    " ".join(
+                        f"{item.document.title} {item.evidence.quote}"
+                        for item in guide_candidates
+                        if item.document.id == document_id
+                    )
+                )
+            ),
+            default=None,
+        )
+        filing_guide_evidence = [
+            item.evidence
+            for item in hydrated
+            if item.document.id == filing_guide_document_id
+        ]
+        if filing_question:
+            filing_guide_chunk_ids = {
+                item.chunk_id for item in filing_guide_evidence
+            }
+            generation_evidence = filing_guide_evidence + [
+                item
+                for item in generation_evidence
+                if item.chunk_id not in filing_guide_chunk_ids
+            ]
         evidence_by_chunk_id = {
             item.chunk_id: item
             for item in generation_evidence
@@ -338,6 +391,11 @@ class AnswerOrchestrationService:
             evidence_by_chunk_id,
             request.locale,
         )
+        if filing_question:
+            result = self._include_complete_filing_guide(
+                result,
+                filing_guide_evidence,
+            )
         if (
             request.task == "agreements"
             and raw_result.answer_adapter == "gemini"
@@ -796,6 +854,40 @@ class AnswerOrchestrationService:
             )
         return evidence
 
+    def _authorized_filing_guides(
+        self,
+        user_id: int,
+    ) -> list[HydratedEvidence]:
+        rows = self._session.execute(
+            select(Chunk, Document, DocumentPage)
+            .join(Document, Document.id == Chunk.document_id)
+            .outerjoin(
+                DocumentPage,
+                (DocumentPage.document_id == Chunk.document_id)
+                & (DocumentPage.page_number == Chunk.page_number),
+            )
+            .where(
+                Document.kind == "guide",
+                Document.status == "approved",
+                document_access_condition(user_id, "read"),
+                or_(
+                    Document.ingestion_status == "success",
+                    Document.ingestion_status.is_(None),
+                ),
+            )
+            .order_by(Document.id, Chunk.page_number, Chunk.chunk_index)
+            .limit(100)
+        ).all()
+        return [
+            HydratedEvidence(
+                chunk=chunk,
+                document=document,
+                evidence=build_answer_evidence(chunk, document, page),
+            )
+            for chunk, document, page in rows
+            if chunk.original_text.strip()
+        ]
+
     @staticmethod
     def _validate_output(raw_result: Any) -> AnswerGenerationResult:
         try:
@@ -1117,9 +1209,80 @@ class AnswerOrchestrationService:
         normalized = normalize_arabic(question).casefold()
         markers = (
             "file", "filing", "folder", "classification guide", "archive",
-            "إيداع", "أرشف", "مجلد", "التصنيف", "حفظ", "تحفظ",
+            "ارشف", "مجلد", "التصنيف", "حفظ", "تحفظ",
         )
         return any(marker in normalized for marker in markers)
+
+    @classmethod
+    def _is_followups_question(cls, question: str) -> bool:
+        normalized = cls._normalized_text(question)
+        correspondence_terms = (
+            "correspondence",
+            "letter",
+            "letters",
+            "message",
+            "messages",
+            "مراسلة",
+            "مراسلات",
+        )
+        action_terms = (
+            "needs a reply",
+            "need a reply",
+            "needs reply",
+            "require a reply",
+            "requires a reply",
+            "waiting for a reply",
+            "awaiting a reply",
+            "needs follow-up",
+            "needs follow up",
+            "require follow-up",
+            "requires follow-up",
+            "تحتاج",
+            "تتطلب",
+            "بحاجة",
+            "تنتظر",
+        )
+        reply_terms = (
+            "reply",
+            "response",
+            "follow-up",
+            "follow up",
+            "متابعة",
+            "رد",
+        )
+        return (
+            any(term in normalized for term in correspondence_terms)
+            and any(term in normalized for term in action_terms)
+            and any(term in normalized for term in reply_terms)
+        )
+
+    @staticmethod
+    def _include_complete_filing_guide(
+        result: AnswerGenerationResult,
+        guide_evidence: list[AnswerEvidence],
+    ) -> AnswerGenerationResult:
+        claims = [
+            AnswerClaim(text=item.quote.strip(), chunk_ids=[item.chunk_id])
+            for item in guide_evidence
+            if item.quote.strip()
+        ]
+        if not claims:
+            return result
+        return result.model_copy(
+            update={
+                "state": "answered",
+                "answer": " ".join(claim.text for claim in claims),
+                "claims": claims,
+                "warnings": [
+                    warning
+                    for warning in result.warnings
+                    if any(
+                        claim.chunk_ids[0] in warning.chunk_ids
+                        for claim in claims
+                    )
+                ],
+            }
+        )
 
     @classmethod
     def _is_current_version_question(cls, question: str) -> bool:

@@ -328,6 +328,38 @@ async def run(
                     f"database list: {actual_followup_ids} vs "
                     f"{expected_followup_ids}."
                 )
+            await page.locator("#task").select_option("search")
+            await page.locator("#question").fill(
+                "Which accessible correspondence needs a reply?"
+                if locale == "en"
+                else "أي المراسلات المتاحة تتطلب ردًا؟"
+            )
+            async with page.expect_request(
+                lambda request: request.url.endswith("/api/ask")
+            ) as search_followup_request, page.expect_response(
+                lambda response: response.url.endswith("/api/ask")
+            ) as search_followup_event:
+                await page.locator("#ask-form button[type='submit']").click()
+            search_followup_request_payload = (
+                await search_followup_request.value
+            ).post_data_json
+            search_followup_payload = await (
+                await search_followup_event.value
+            ).json()
+            await _wait_for_answer(page)
+            search_followup_ids = {
+                item["record_id"] for item in search_followup_payload["items"]
+            }
+            if (
+                search_followup_request_payload["task"] != "search"
+                or search_followup_request_payload["locale"] != locale
+                or search_followup_ids != expected_followup_ids
+                or search_followup_payload["answer_adapter"] != "database"
+            ):
+                raise AssertionError(
+                    f"The {locale} search-task follow-up question did not return "
+                    "the complete authorized database list."
+                )
         if await page.locator("html").get_attribute("lang") != "en":
             await page.locator("#locale-toggle").click()
         await page.locator("#task").select_option("search")
@@ -726,6 +758,59 @@ async def run(
         for filing_locale in ("en", "ar"):
             if await page.locator("html").get_attribute("lang") != filing_locale:
                 await page.locator("#locale-toggle").click()
+            await page.locator("#task").select_option("search")
+            await page.locator("#question").fill(
+                "Where should this training completion report be filed?"
+                if filing_locale == "en"
+                else "أين يجب أرشفة تقرير إكمال التدريب؟"
+            )
+            async with page.expect_request(
+                lambda request: request.url.endswith("/api/ask")
+            ) as filing_search_request, page.expect_response(
+                lambda response: response.url.endswith("/api/ask")
+            ) as filing_search_event:
+                await page.locator("#ask-form button[type='submit']").click()
+            filing_search_request_payload = (
+                await filing_search_request.value
+            ).post_data_json
+            filing_search_payload = await (
+                await filing_search_event.value
+            ).json()
+            await _wait_for_answer(page)
+            filing_search_quotes = [
+                citation["quote"]
+                for citation in filing_search_payload["citations"]
+                if citation["document_id"]
+                == next(
+                    (
+                        candidate["document_id"]
+                        for candidate in filing_search_payload["citations"]
+                        if "/Demo/Training/Reports" in candidate["quote"]
+                    ),
+                    None,
+                )
+            ]
+            filing_search_evidence = " ".join(filing_search_quotes)
+            if (
+                filing_search_request_payload["task"] != "search"
+                or filing_search_request_payload["locale"] != filing_locale
+                or not filing_search_evidence
+                or not all(
+                    field in filing_search_evidence
+                    for field in (
+                        "department Programs",
+                        "owner Records lead",
+                        "tag training-report",
+                        "reviewer must approve",
+                    )
+                )
+                or filing_search_evidence
+                not in filing_search_payload["answer"]
+            ):
+                raise AssertionError(
+                    f"The {filing_locale} search-task filing question did not "
+                    "show the complete cited filing guide and approval requirement."
+                )
             await page.locator("#task").select_option("filing")
             await page.locator("#document-id").select_option(
                 value=training_document_id
