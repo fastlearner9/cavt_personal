@@ -9,7 +9,7 @@
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
-- Next action: start E1 (context headers), measure only on tuning, and retain the confirmation split untouched unless E1 is kept.
+- Next action: add E1 context headers at indexing time while preserving original chunk text; rerun the tuning retrieval evaluation only.
 
 ## Experiment status
 
@@ -17,7 +17,7 @@
 |---|---|---|
 | Phase 0 evaluator and synthetic dataset | kept | Added recall@1, recall@5, MRR, all four direction groups, leak checks, p95, peak RSS, 40 tuning cases, and 20 separate confirmation cases. Current baseline recorded below. Confirmation split remains unused. |
 | Official-data question template | kept | Added an empty CSV header template; no official files were read. |
-| E1 context header | running | Baseline is recorded. Inspect chunk generation and indexing, add metadata header only to indexing text, and preserve original text for citations/display. |
+| E1 context header | running | Baseline is recorded. Current inspection found synthetic seeding embeds title+body but not the full metadata header; persistence stores adapter embeddings and normalized chunk text. Apply metadata header consistently to vector and full-text indexing, with original text unchanged. |
 | E2 Arabic lexical search | todo | |
 | E3 heading/sentence chunking | todo | |
 | E4 candidate counts and fusion | todo | |
@@ -35,11 +35,11 @@
 | Prior session; exact date not recorded | `078e1ae` | 70 tuning questions | Current | Overall recall@5 0.9429, MRR 0.7248, 0 false answers, 3 false refusals, 0 leaks. |
 | Prior session; exact date not recorded | `078e1ae` | 10 synthetic cross-language questions | Current | Recall@5 0.30, MRR 0.25, 0 leaks. |
 | Prior session; exact date not recorded | `665c10d` | 10 synthetic cross-language questions | Translation | Recall@5 0.70, MRR 0.47; Arabic 0.80, English 0.60; search p95 1,089 ms; 0 leaks. |
-| 2026-12-27 | `09cf5a5` | 40 tuning questions (36 answerable) | Current | Overall recall@1 0.5000, recall@5 0.7500, MRR 0.6019, leaks 0/800, search p95 40.38 ms, peak RSS 1,018.87 MiB. |
+| 2026-12-27 | `09cf5a5` | 40 tuning questions (36 answerable) | Current | Overall recall@1 0.5000, recall@5 0.7500, MRR@20 0.6019, leaks 0/800, search p95 40.38 ms, peak RSS 1,018.87 MiB. |
 | 2026-12-27 | `09cf5a5` | 40 tuning questions (36 answerable) | Current, by direction | ar→ar: R@1 .3333, R@5 .7778, MRR .4759, p95 53.09 ms; en→en: .7778, 1.0000, .8889, 21.51 ms; ar→en: .3333, .6667, .4815, 50.80 ms; en→ar: .5556, .5556, .5614, 19.30 ms. All directions: 0 leaks. |
 | 2026-12-27 | `09cf5a5` | Import-test folder (14 queries, 11 answerable) | Current, imported dataset | R@1 .8182, R@5 1.0000, MRR .9091, leaks 0/58, p95 23.00 ms; external processing forced off. |
 
-The 20 confirmation cases have not been opened by the evaluator or measured.
+MRR uses the returned top-20 ranking. The 20 confirmation cases have not been opened by the evaluator or measured.
 
 ## Tried and blocked
 
