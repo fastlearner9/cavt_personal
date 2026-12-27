@@ -6,7 +6,7 @@
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
-- Latest progress checkpoint before E4: `ae78b7f`
+- Latest progress checkpoint before E4 tuning: `18f8773`
 - Worktree: existing `justTheFront` gitlink change and unrelated untracked files are present; leave them untouched.
 - Official organizer data and holdout files have not been opened or evaluated.
 - Phase 0 tuning baseline ran successfully; only the 40-case tuning split and synthetic import-test folder were used. No official or holdout files were opened.
@@ -16,7 +16,8 @@
 - Existing chunking is page-level fixed 300-word windows with no overlap and no sentence or heading awareness.
 - E3’s evaluator seeding bypasses `LocalFixtureIngestionAdapter` and creates one chunk per record. All 125 synthetic records are at most 78 words, below the unchanged 300-word maximum; therefore this chunking change cannot affect the tuning results.
 - E3 is rejected as not measurable/applicable on the required tuning set. Its source and test are back at baseline. The E2 migration stays because Alembic requires the applied revision.
-- Next action: run safe focused ingestion tests on the restored baseline, then inspect E4's candidate/fusion implementation. Do not run confirmation.
+- Post-E3-removal offline ingestion tests passed (8 passed); E3 source and test are restored to baseline.
+- Next action: inspect E4 candidate counts and fusion settings, then tune only with the 40-case tuning split. Do not run confirmation.
 
 ## Experiment status
 
@@ -27,7 +28,7 @@
 | E1 context header | removed | E1 left weakest-direction recall@5 unchanged and reduced ar→en MRR by 0.0371. It failed the acceptance threshold and was reverted. No confirmation run. |
 | E2 Arabic lexical search | rejected; runtime removed, applied migration retained | Three tuning adjustments failed acceptance. Threshold 0.3 raised ar→ar MRR but left weakest en→ar unchanged; threshold 0.1 dropped overall R@5 to .6944 and en→ar R@5 to .3333. Runtime/test code is removed. The applied migration remains in history so Alembic can resolve the imported DB head. |
 | E3 heading/sentence chunking | rejected and removed | Evaluator seed bypasses the ingestion adapter, all 125 synthetic records are at most 78 words, and the 12 imported test files were skipped by hash. E3 could not affect the required tuning split; source/test code is back at baseline. |
-| E4 candidate counts and fusion | todo | |
+| E4 candidate counts and fusion | running | Inspect existing candidate limits and rank-fusion weights; test one generic candidate/fusion adjustment on tuning only. |
 | E5 small reranker | todo | Verify license, size, revision, free space, and obtain approval before download. |
 | E6 larger reranker | blocked | Prior host check: about 3.3 GiB available RAM and 3,667 MiB free VRAM; do not download without renewed resource/license/size checks and approval. |
 | E7 fine-tuned embedder | blocked | Verify license, size, revision, free space, and obtain approval before download. |
@@ -77,7 +78,7 @@ MRR uses the returned top-20 ranking. The 20 confirmation cases have not been op
 
 ## Next action
 
-Run safe focused ingestion tests, then inspect E4's existing candidate/fusion settings. Keep the 20 confirmation cases untouched.
+Inspect E4's candidate limits and RRF weights, then run one tuning-only experiment. Keep the 20 confirmation cases untouched.
 
 ## Resume commands
 
