@@ -10,6 +10,7 @@
 - Current commit at the start of E0 implementation: `0fbfb48` (`Checkpoint E0 before implementation`)
 - Current committed E0 implementation checkpoint: `517e453` (`Add heading-aware DOCX retrieval sections`)
 - Current commit at the start of section-metric correction: `a050b81` (`Checkpoint initial E0 retrieval result`)
+- Current committed evaluator correction before rerun: `05752a7` (`Scope section metrics to target language`)
 - Starting commit: `665c10d` (`Add optional cross-language query retrieval`)
 - Phase 0 implementation commit: `64bc293` (`Build balanced retrieval evaluation split`)
 - Baseline code checkpoint: `09cf5a5`
