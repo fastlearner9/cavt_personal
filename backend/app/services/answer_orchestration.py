@@ -164,7 +164,7 @@ class AnswerOrchestrationService:
         search_results = search_service.search(
             effective_question,
             user_id=user_id,
-            limit=int(os.environ.get("CAVT_SEARCH_LIMIT", "20")),
+            limit=int(os.environ.get("CAVT_SEARCH_LIMIT", "10")),
             offset=0,
         )
         if filing_question:
@@ -325,7 +325,7 @@ class AnswerOrchestrationService:
         generation_evidence = (
             evidence
             if request.task == "agreements" or self._is_conflict_question(effective_question)
-            else evidence[: int(os.environ.get("CAVT_GENERATION_PASSAGES", "8"))]
+            else evidence[: int(os.environ.get("CAVT_GENERATION_PASSAGES", "5"))]
         )
         current_version_question = self._is_current_version_question(
             effective_question
