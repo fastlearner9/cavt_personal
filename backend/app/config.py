@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     demo_password: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
+    llm_provider: str = "gemini"
+    openai_compatible_api_base: str | None = None
+    openai_compatible_api_key: SecretStr | None = None
+    openai_compatible_model: str = "local"
+    ollama_api_base: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen3:1.7b"
     document_fixture_root: Path = BACKEND_DIR / "fixtures"
     database_url: SecretStr | None = None
     imported_database_url: SecretStr | None = None

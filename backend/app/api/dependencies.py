@@ -7,6 +7,10 @@ from app.ai import AnswerGenerationAdapter, MockAnswerGenerationAdapter
 from app.ai.answer_reranker import CrossEncoderAnswerReranker
 from app.ai.answer_fallback import FallbackAnswerGenerationAdapter
 from app.ai.answer_gemini import GeminiAnswerGenerationAdapter
+from app.ai.answer_llm import (
+    OllamaAnswerAdapter,
+    OpenAiCompatibleAnswerAdapter,
+)
 from app.api.routes.search import get_query_embedding_adapter
 from app.config import settings
 from app.database import get_db
@@ -17,6 +21,28 @@ from app.services.local_demo_search import LocalDemoSearchService
 
 
 def get_answer_generation_adapter() -> AnswerGenerationAdapter:
+    provider = settings.llm_provider.casefold()
+    if provider == "ollama":
+        return FallbackAnswerGenerationAdapter(
+            OllamaAnswerAdapter(
+                model=settings.ollama_model,
+                api_base=settings.ollama_api_base,
+            )
+        )
+    if provider == "openai_compatible":
+        if (
+            settings.openai_compatible_api_base
+            and settings.openai_compatible_api_key is not None
+            and settings.openai_compatible_api_key.get_secret_value().strip()
+        ):
+            return FallbackAnswerGenerationAdapter(
+                OpenAiCompatibleAnswerAdapter(
+                    api_base=settings.openai_compatible_api_base,
+                    api_key=settings.openai_compatible_api_key.get_secret_value(),
+                    model=settings.openai_compatible_model,
+                )
+            )
+        return MockAnswerGenerationAdapter()
     if (
         settings.effective_gemini_enabled
         and settings.answer_mode.casefold() == "gemini"

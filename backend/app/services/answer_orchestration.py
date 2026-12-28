@@ -1,5 +1,6 @@
 import re
 import unicodedata
+import os
 from datetime import date, timedelta
 from dataclasses import dataclass
 from time import perf_counter
@@ -163,7 +164,7 @@ class AnswerOrchestrationService:
         search_results = search_service.search(
             effective_question,
             user_id=user_id,
-            limit=10,
+            limit=int(os.environ.get("CAVT_SEARCH_LIMIT", "20")),
             offset=0,
         )
         if filing_question:
@@ -324,7 +325,7 @@ class AnswerOrchestrationService:
         generation_evidence = (
             evidence
             if request.task == "agreements" or self._is_conflict_question(effective_question)
-            else evidence[:5]
+            else evidence[: int(os.environ.get("CAVT_GENERATION_PASSAGES", "8"))]
         )
         current_version_question = self._is_current_version_question(
             effective_question
@@ -403,7 +404,7 @@ class AnswerOrchestrationService:
                 else None
             )
             if not (
-                raw_adapter == "gemini"
+                raw_adapter in {"gemini", "openai_compatible", "ollama"}
                 and isinstance(
                     self._answer_adapter,
                     FallbackAnswerGenerationAdapter,
